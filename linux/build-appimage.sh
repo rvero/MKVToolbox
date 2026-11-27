@@ -30,7 +30,7 @@ install -m 755 "$binary" "$appdir/usr/bin/mkvtoolbox-prototipo"
 export OUTPUT="$build_root/MKVToolbox-x86_64.AppImage"
 "$linuxdeploy" --appdir "$appdir" \
     --desktop-file "$project_dir/linux/mkvtoolbox.desktop" \
-    --icon-file "$project_dir/assets/app-icon.png" \
+    --icon-file "$project_dir/linux/app-icon.png" \
     --executable "$binary" \
     --executable "$(command -v mkvmerge)" \
     --executable "$(command -v mkvextract)" \
