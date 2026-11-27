@@ -1,0 +1,26 @@
+[package]
+name = "mkvtoolbox-prototipo"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+eframe = "0.31"
+rfd = "0.15"
+serde_json = "1"
+dirs = "6"
+tempfile = "3"
+raw-window-handle = "0.6"
+egui_extras = { version = "0.31", features = ["svg"] }
+ab_glyph = "0.2"
+serde = { version = "1", features = ["derive"] }
+xmltree = "0.11"
+libloading = "0.8"
+
+image = { version = "0.25", default-features = false, features = ["png"] }
+
+ttf-parser = "0.25"
+
+base64 = "0.21"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging", "Win32_UI_Input_KeyboardAndMouse", "Win32_System_Registry"] }

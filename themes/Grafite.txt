@@ -1,0 +1,14 @@
+# Cores em hexadecimal RGB: #RRGGBB. Edite o arquivo e use Recarregar temas nas preferências.
+# nome é exibido nas preferências; color é a cor do quadrado de amostra.
+nome=Dark
+color=#303030
+modo=escuro
+fundo=#101010
+painel=#171717
+texto=#ECECEC
+borda=#383838
+botao=#2B2B2B
+hover=#3A3A3A
+selecao=#3684B8
+campo=#101010
+erro=#E77373

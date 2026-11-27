@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=MKVToolbox
+Comment=Editar, extrair e multiplexar arquivos Matroska
+Exec=mkvtoolbox-prototipo %F
+Icon=app-icon
+Categories=AudioVideo;Video;AudioVideoEditing;
+MimeType=video/x-matroska;audio/x-matroska;
+Terminal=false

@@ -1,0 +1,13 @@
+# Cores em hexadecimal RGB: #RRGGBB. Edite o arquivo e use Recarregar temas nas preferências.
+nome=White
+color=#E5E5E5
+modo=claro
+fundo=#F1F1F1
+painel=#FFFFFF
+texto=#202020
+borda=#BDBDBD
+botao=#E8E8E8
+hover=#D8D8D8
+selecao=#327BAA
+campo=#FAFAFA
+erro=#A62E35
