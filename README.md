@@ -20,7 +20,7 @@
 ---
 
 > [!IMPORTANT]
-> **MKVToolbox is in early development** and may have bugs and unexpected behavior. Some advanced features are still incomplete and are marked throughout this document. Back up your files before editing them.
+> **MKVToolbox is in early development** and may have bugs and unexpected behavior. Some advanced features are still incomplete and are marked throughout this document. Back up your files before editing them, and if you run into a problem, please [open an issue](https://github.com/rvero/MKVToolbox/issues).
 
 ## What is MKVToolbox?
 
@@ -83,7 +83,7 @@ Go to the [MKVToolbox releases page](https://github.com/rvero/MKVToolbox/release
 ### Linux
 
 > [!WARNING]
-> **The Linux version is in testing** and is likely to have more issues than the Windows version.
+> **The Linux version is in testing** and is likely to have more issues than the Windows version. If you run into any, please [open an issue](https://github.com/rvero/MKVToolbox/issues) describing what happened and which distribution you use.
 
 In the terminal, go to the folder where the file was saved and run:
 
@@ -185,22 +185,33 @@ erro=#F08A8A
 
 ## Tech stack
 
-| Technology                                                                                                             | Role                                                         |
-| ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------ |
-| [Rust](https://www.rust-lang.org/)                                                                                     | The application's programming language.                      |
-| [egui and eframe](https://github.com/emilk/egui)                                                                       | Graphical interface and application window.                  |
-| [MKVToolNix](https://mkvtoolnix.download/)                                                                             | Identify, extract, mux, and edit Matroska files.             |
-| [mpv / libmpv](https://mpv.io/)                                                                                        | Video playback and preview.                                  |
-| [Lucide](https://lucide.dev/)                                                                                          | Interface icons.                                             |
-| [Inno Setup](https://jrsoftware.org/isinfo.php) and [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy)          | Windows installer and Linux AppImage.                        |
-| [GitHub Actions](https://github.com/features/actions)                                                                  | Building and publishing releases.                            |
+| Technology | Role | License |
+| ---------- | ---- | ------- |
+| [Rust](https://www.rust-lang.org/) | The application's programming language. | MIT OR Apache-2.0 |
+| [egui and eframe](https://github.com/emilk/egui) | Graphical interface and application window. | MIT OR Apache-2.0 |
+| [MKVToolNix](https://mkvtoolnix.download/) | Identify, extract, mux, and edit Matroska files. | GPL-2.0 |
+| [mpv / libmpv](https://mpv.io/) | Video playback and preview. | GPL-2.0-or-later, or LGPL-2.1-or-later depending on the build |
+| [Lucide](https://lucide.dev/) | Interface icons. | ISC |
+| [Inno Setup](https://jrsoftware.org/isinfo.php) and [linuxdeploy](https://github.com/linuxdeploy/linuxdeploy) | Windows installer and Linux AppImage. | Inno Setup License; MIT |
+| [GitHub Actions](https://github.com/features/actions) | Building and publishing releases. | n/a (service) |
+
+Licenses are listed as published by each project. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for details.
 
 ## Development
 
 Instructions for building, testing, and publishing the project are in [DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md) (in Portuguese).
 
+## Acknowledgments
+
+MKVToolbox is an independent project and is **not affiliated with or endorsed by** the MKVToolNix or mpv projects. It relies on their work:
+
+- [MKVToolNix](https://mkvtoolnix.download/), by Moritz Bunkus, used to identify, extract, mux, and edit Matroska files.
+- [mpv](https://mpv.io/) / libmpv, used for video playback and preview.
+
+Thanks to the authors and contributors of these projects and of the other tools listed in the [Tech stack](#tech-stack).
+
 ## License
 
 MKVToolbox is released under the [MIT License](LICENSE).
 
-Third-party software used by the project, such as MKVToolNix and mpv, keeps its own licenses.
+Third-party software used by the project keeps its own licenses. See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
