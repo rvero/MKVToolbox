@@ -202,13 +202,10 @@ Licenses are listed as published by each project. See [THIRD_PARTY_LICENSES.md](
 Instructions for building, testing, and publishing the project are in [DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md) (in Portuguese).
 
 ## Acknowledgments
-
-MKVToolbox is an independent project and is **not affiliated with or endorsed by** the MKVToolNix or mpv projects. It relies on their work:
-
-- [MKVToolNix](https://mkvtoolnix.download/), by Moritz Bunkus, used to identify, extract, mux, and edit Matroska files.
-- [mpv](https://mpv.io/) / libmpv, used for video playback and preview.
-
-Thanks to the authors and contributors of these projects and of the other tools listed in the [Tech stack](#tech-stack).
+ 
+MKVToolbox is an independent project and is **not affiliated with or endorsed by** [MKVToolNix](https://mkvtoolnix.download/), despite the similar name. It relies on MKVToolNix, created by Moritz Bunkus, to identify, extract, mux, and edit Matroska files.
+ 
+Thanks to Moritz Bunkus and the MKVToolNix contributors, and to the authors of the other tools listed in the [Tech stack](#tech-stack).
 
 ## License
 
