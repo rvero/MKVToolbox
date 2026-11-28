@@ -4,6 +4,19 @@ O MKVToolbox é um aplicativo de desktop para trabalhar com arquivos Matroska, c
 
 O aplicativo permite abrir vários arquivos em abas e visualizar o vídeo com o player integrado. O projeto ainda está em desenvolvimento.
 
+## Funcionalidades
+
+- **Extrair conteúdo:** extraia todas as faixas, capítulos e fontes de um arquivo ou escolha um item individualmente.
+- **Multiplexar:** reúna as faixas e os capítulos selecionados em um novo arquivo Matroska, escolhendo o nome e o local de destino.
+- **Editar faixas:** altere propriedades como nome, idioma e sinalizadores das faixas de vídeo, áudio e legendas.
+- **Adicionar e excluir faixas:** adicione arquivos ao projeto ou remova os itens que não deseja incluir no resultado. A remoção pode ser desfeita com `Ctrl+Z`.
+- **Editar capítulos:** crie e organize capítulos, altere nomes, idiomas e tempos ou importe e exporte capítulos em XML.
+- **Editar cabeçalho:** altere informações do arquivo e das faixas em uma cópia do MKV.
+- **Visualizar vídeos:** assista à prévia com o player integrado, navegue pela linha do tempo e alterne as faixas de áudio e legendas disponíveis.
+- **Trabalhar em abas:** abra vários arquivos ao mesmo tempo e alterne entre eles na área de trabalho.
+- **Visualizar fontes:** veja as fontes anexadas ao arquivo e uma prévia ao passar o mouse sobre seus nomes.
+- **Personalizar a interface:** escolha entre os temas disponíveis e altere a fonte dos textos nas preferências.
+
 ## Como baixar
 
 Acesse a [página de versões do MKVToolbox](https://github.com/rvero/MKVToolbox/releases/latest) e baixe o arquivo correspondente ao seu sistema:
