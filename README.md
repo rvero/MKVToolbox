@@ -10,6 +10,10 @@ Aplicativo de desktop em Rust para trabalhar com arquivos Matroska. O projeto ai
 
 Na estrutura local do projeto, a pasta irmã `Test/` contém ferramentas, compilação, executável e amostras que não devem ser publicadas no repositório. A pasta `Icone/` não faz parte desta reorganização.
 
+## Extração e multiplexação
+
+Em **Arquivo → Extrair**, escolha o nome e o local de uma nova pasta. Os arquivos extraídos serão organizados nela por tipo. Para extrair apenas uma faixa, fonte ou capítulos, use o menu de contexto do item e escolha o nome do arquivo. Em **Arquivo → Multiplexar**, escolha o nome e o local do MKV resultante. O aplicativo não substitui arquivos existentes.
+
 ## Editor de cabeçalho
 
 Em **Arquivo → Editar cabeçalho**, abra um MKV ou use o arquivo da aba ativa. A primeira versão edita o título, o nome e o idioma das faixas, além dos sinalizadores disponíveis na janela. A saída é uma cópia produzida com `mkvpropedit`; os arquivos de origem e as demais edições pendentes da aba não são alterados. Propriedades avançadas do Header Editor ainda não estão completas.

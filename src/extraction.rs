@@ -28,6 +28,10 @@ fn run(args: &[OsString]) -> Result<std::process::Output, String> {
     if output.status.code().is_some_and(|c| c <= 1) { Ok(output) } else { Err(format!("{} {}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr))) }
 }
 fn publish(temp: &Path, folder: &Path) -> Result<usize, String> {
+    for entry in std::fs::read_dir(temp).map_err(|e| e.to_string())? {
+        let dest = folder.join(entry.map_err(|e| e.to_string())?.file_name());
+        if dest.exists() { return Err(format!("O arquivo já existe: {}", dest.display())); }
+    }
     let mut count = 0;
     for entry in std::fs::read_dir(temp).map_err(|e| e.to_string())? {
         let entry = entry.map_err(|e| e.to_string())?;
@@ -37,13 +41,27 @@ fn publish(temp: &Path, folder: &Path) -> Result<usize, String> {
     }
     Ok(count)
 }
-pub fn extract_all(source: PathBuf, documents: PathBuf) -> Result<String, String> {
-    extract(source, documents, None)
+#[cfg(test)] pub fn extract_all(source: PathBuf, documents: PathBuf) -> Result<String, String> {
+    extract(source, documents, None, false, None)
 }
-pub fn extract_track(source: PathBuf, documents: PathBuf, track_id: u64) -> Result<String, String> {
-    extract(source, documents, Some(track_id))
+#[cfg(test)] pub fn extract_track(source: PathBuf, documents: PathBuf, track_id: u64) -> Result<String, String> {
+    extract(source, documents, Some(track_id), false, None)
 }
-pub fn extract_attachment(source: PathBuf, destination: PathBuf, id: u64, name: &str) -> Result<String, String> {
+pub fn extract_all_to_folder(source: PathBuf, folder: PathBuf) -> Result<String, String> {
+    if folder.exists() { return Err(format!("O destino já existe: {}", folder.display())); }
+    extract(source, folder, None, true, None)
+}
+pub fn extract_track_to_file(source: PathBuf, destination: PathBuf, track_id: u64) -> Result<String, String> {
+    let parent = destination.parent().ok_or("Destino inválido.")?.to_path_buf();
+    extract(source, parent, Some(track_id), false, Some(destination))
+}
+pub fn suggested_track_name(kind: &str, codec: &str, codec_id: &str, name: &str, number: u64) -> String {
+    let ext = match codec_id { "S_TEXT/SSA" => Some("ssa"), "S_TEXT/ASS" => Some("ass"), _ => extension(codec, kind) }.unwrap_or("bin");
+    let label = match kind { "audio" => "Audio", "video" => "Video", _ => "Legenda" };
+    let stem = if name.trim().is_empty() { format!("{label}{:02}", number + 1) } else { safe_name(name) };
+    format!("{stem}.{ext}")
+}
+#[cfg(test)] pub fn extract_attachment(source: PathBuf, destination: PathBuf, id: u64, name: &str) -> Result<String, String> {
     let target = destination.join("Fonts");
     std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
     let tmp = tempfile::Builder::new().prefix(".extracao-").tempdir_in(&target).map_err(|e| e.to_string())?;
@@ -52,7 +70,16 @@ pub fn extract_attachment(source: PathBuf, destination: PathBuf, id: u64, name: 
     publish(tmp.path(), &target)?;
     Ok(format!("Fonte extraída em {}.", target.display()))
 }
-pub fn extract_chapters(source: PathBuf, destination: PathBuf, xml: Option<String>) -> Result<String, String> {
+pub fn extract_attachment_to_file(source: PathBuf, destination: PathBuf, id: u64) -> Result<String, String> {
+    let parent = destination.parent().ok_or("Destino inválido.")?;
+    let name = destination.file_name().ok_or("Nome de saída inválido.")?;
+    let tmp = tempfile::Builder::new().prefix(".extracao-").tempdir_in(parent).map_err(|e| e.to_string())?;
+    let mut spec = OsString::from(format!("{id}:")); spec.push(tmp.path().join(name));
+    run(&[source.into_os_string(), "attachments".into(), spec])?;
+    publish(tmp.path(), parent)?;
+    Ok(format!("Fonte extraída em {}.", destination.display()))
+}
+#[cfg(test)] pub fn extract_chapters(source: PathBuf, destination: PathBuf, xml: Option<String>) -> Result<String, String> {
     use std::io::Write;
     let data = match xml { Some(xml) => xml.into_bytes(), None => run(&[source.into_os_string(), "chapters".into()])?.stdout };
     let target = destination.join("Chapters");
@@ -62,10 +89,17 @@ pub fn extract_chapters(source: PathBuf, destination: PathBuf, xml: Option<Strin
     file.write_all(&data).map_err(|e| e.to_string())?;
     Ok(format!("Capítulos extraídos em {}.", path.display()))
 }
-fn extract(source: PathBuf, documents: PathBuf, track_id: Option<u64>) -> Result<String, String> {
+pub fn extract_chapters_to_file(source: PathBuf, destination: PathBuf, xml: Option<String>) -> Result<String, String> {
+    use std::io::Write;
+    let data = match xml { Some(xml) => xml.into_bytes(), None => run(&[source.into_os_string(), "chapters".into()])?.stdout };
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&destination).map_err(|e| e.to_string())?;
+    file.write_all(&data).map_err(|e| e.to_string())?;
+    Ok(format!("Capítulos extraídos em {}.", destination.display()))
+}
+fn extract(source: PathBuf, documents: PathBuf, track_id: Option<u64>, named_folder: bool, destination: Option<PathBuf>) -> Result<String, String> {
     if source.as_os_str().is_empty() { return Err("Abra um arquivo MKV para extrair seu conteúdo.".into()); }
     let stem = source.file_stem().ok_or("Nome de arquivo inválido.")?;
-    let folder = if track_id.is_some() { documents } else { documents.join(stem) };
+    let folder = if track_id.is_some() || named_folder { documents } else { documents.join(stem) };
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     let identify = Command::new(crate::tools::tool("mkvmerge.exe")).creation_flags(0x08000000).arg("-J").arg(&source).output().map_err(|e| e.to_string())?;
     if !identify.status.success() { return Err(format!("Falha ao identificar MKV: {}", String::from_utf8_lossy(&identify.stderr))); }
@@ -85,18 +119,27 @@ fn extract(source: PathBuf, documents: PathBuf, track_id: Option<u64>) -> Result
             found = true;
             let codec = track["codec"].as_str().unwrap_or("");
             let ext_override = match track["properties"]["codec_id"].as_str() { Some("S_TEXT/SSA") => Some("ssa"), Some("S_TEXT/ASS") => Some("ass"), _ => None };
-            let Some(ext) = ext_override.or_else(|| extension(codec, kind)) else { issues.push(format!("faixa {id}: formato {codec} não suportado")); continue };
+            let Some(ext) = ext_override.or_else(|| extension(codec, kind)) else {
+                let issue = format!("faixa {id}: formato {codec} não suportado");
+                if destination.is_some() { return Err(issue); }
+                issues.push(issue); continue;
+            };
             let label = match kind { "audio" => "Audio", "video" => "Video", _ => "Legenda" };
             let category = match kind { "audio" => "Audio", "video" => "Video", _ => "Subtitles" };
-            let target = folder.join(category);
+            let target = if destination.is_some() { folder.clone() } else { folder.join(category) };
             std::fs::create_dir_all(&target).map_err(|e| e.to_string())?;
             let raw_name = track["properties"]["track_name"].as_str().filter(|s| !s.trim().is_empty()).map(str::to_owned).unwrap_or_else(|| format!("{label}{number:02}"));
             let name = safe_name(&raw_name);
             let tmp = tempfile::Builder::new().prefix(".extracao-").tempdir_in(&target).map_err(|e| e.to_string())?;
-            let file = tmp.path().join(format!("{name}.{ext}"));
+            let file_name = if let Some(destination) = &destination {
+                let mut name = destination.file_name().ok_or("Nome de saída inválido.")?.to_os_string();
+                if Path::new(&name).extension().is_none() { name.push(format!(".{ext}")); }
+                name
+            } else { format!("{name}.{ext}").into() };
+            let file = tmp.path().join(file_name);
             let mut spec = OsString::from(format!("{id}:")); spec.push(&file);
             let result = run(&[source.as_os_str().into(), "tracks".into(), spec]).and_then(|_| publish(tmp.path(), &target));
-            match result { Ok(n) => count += n, Err(e) => issues.push(format!("faixa {id}: {e}")) }
+            match result { Ok(n) => count += n, Err(e) if destination.is_some() => return Err(format!("faixa {id}: {e}")), Err(e) => issues.push(format!("faixa {id}: {e}")) }
         }
     }
     if track_id.is_some() && !found { return Err("A faixa não foi encontrada no MKV original.".into()); }
@@ -132,11 +175,29 @@ fn extract(source: PathBuf, documents: PathBuf, track_id: Option<u64>) -> Result
 #[cfg(test)]
 mod tests {
     #[test]
+    fn extracts_to_user_named_folder_and_track_without_overwriting() {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../Test/amostras/video-bacana.mkv");
+        let dest = tempfile::tempdir().unwrap();
+        let folder = dest.path().join("Minha extração");
+        super::extract_all_to_folder(source.clone(), folder.clone()).unwrap();
+        assert!(folder.join("Subtitles/Legenda01.srt").is_file());
+        assert!(super::extract_all_to_folder(source.clone(), folder).is_err());
+        let track = dest.path().join("Minha legenda.srt");
+        super::extract_track_to_file(source.clone(), track.clone(), 2).unwrap();
+        assert!(track.is_file());
+        let original = std::fs::read(&track).unwrap();
+        assert!(super::extract_track_to_file(source, track.clone(), 2).is_err());
+        assert_eq!(std::fs::read(track).unwrap(), original);
+    }
+    #[test]
     fn codec_extensions_cover_common_tracks() {
         assert_eq!(super::extension("AVC/H.264/MPEG-4p10", "video"), Some("h264"));
         assert_eq!(super::extension("SubStationAlpha", "subtitles"), Some("ass"));
         assert_eq!(super::extension("FLAC", "audio"), Some("flac"));
         assert_eq!(super::extension("unknown", "video"), None);
+        assert_eq!(super::suggested_track_name("audio", "AC-3", "A_AC3", "", 0), "Audio01.ac3");
+        assert_eq!(super::suggested_track_name("subtitles", "SubRip/SRT", "S_TEXT/UTF8", "Português", 0), "Português.srt");
+        assert_eq!(super::suggested_track_name("subtitles", "SubStationAlpha", "S_TEXT/SSA", "", 0), "Legenda01.ssa");
     }
     #[test]
     fn attachment_names_cannot_escape_destination() {
@@ -194,6 +255,21 @@ mod tests {
         assert!(dest.path().join("Fonts/BASKVILL.TTF").is_file());
         super::extract_chapters(source, dest.path().to_path_buf(), Some("<Chapters/>".into())).unwrap();
         assert_eq!(std::fs::read_to_string(dest.path().join("Chapters/capitulos.xml")).unwrap(), "<Chapters/>");
+    }
+
+    #[test]
+    fn individual_font_and_chapters_use_chosen_names_without_overwriting() {
+        let source = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../Test/amostras/Youjo Senki - 01.mkv");
+        let dest = tempfile::tempdir().unwrap();
+        let font = dest.path().join("Minha fonte.ttf");
+        let chapters = dest.path().join("Meus capítulos.xml");
+        super::extract_attachment_to_file(source.clone(), font.clone(), 1).unwrap();
+        let original = std::fs::read(&font).unwrap();
+        assert!(super::extract_attachment_to_file(source.clone(), font.clone(), 1).is_err());
+        assert_eq!(std::fs::read(font).unwrap(), original);
+        super::extract_chapters_to_file(source.clone(), chapters.clone(), Some("<Chapters/>".into())).unwrap();
+        assert!(super::extract_chapters_to_file(source, chapters.clone(), Some("outra".into())).is_err());
+        assert_eq!(std::fs::read_to_string(chapters).unwrap(), "<Chapters/>");
     }
 
 }

@@ -2,9 +2,8 @@ use std::{io::Write, path::{Path, PathBuf}};
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-pub struct Preferences { pub output_directory: Option<PathBuf>, pub theme: Option<String>, pub interface_font: Option<PathBuf>, pub interface_font_index: u32 }
+pub struct Preferences { pub theme: Option<String>, pub interface_font: Option<PathBuf>, pub interface_font_index: u32 }
 
-pub fn default_output() -> Option<PathBuf> { dirs::document_dir().map(|dir| dir.join("MKVToolbox")) }
 pub fn config_path() -> Option<PathBuf> { dirs::config_dir().map(|dir| dir.join("MKVToolbox").join("preferencias.json")) }
 pub fn read_from(path: &Path) -> Result<Preferences, String> {
     let data = std::fs::read(path).map_err(|e| e.to_string())?;

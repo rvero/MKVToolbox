@@ -4,7 +4,7 @@
 
 Criar um aplicativo desktop em Rust para trabalhar com arquivos MKV, usando o MKVToolNix para identificação, extração e multiplexação e o mpv para a prévia. Cada arquivo aberto tem sua própria aba, com lista de faixas, player e painel contextual de edição.
 
-Os arquivos originais devem ser preservados. As alterações são aplicadas ao gerar um novo MKV; o projeto não usa mais arquivos `.mkvtb` nem os comandos Salvar e Salvar como. A pasta padrão dos resultados pode ser alterada nas preferências. A prioridade atual é o Windows.
+Os arquivos originais devem ser preservados. As alterações são aplicadas ao gerar um novo MKV; o projeto não usa mais arquivos `.mkvtb` nem os comandos Salvar e Salvar como. Em cada extração ou multiplexação, o usuário escolhe o nome e o destino do resultado.
 
 ## Estado atual
 

@@ -228,12 +228,12 @@ fn identify_external_tracks(path: &std::path::Path) -> Result<Vec<Track>, String
     let tracks = json["tracks"].as_array().ok_or("Arquivo sem faixas identificáveis.")?.iter().filter_map(|t| {
         let id = t["id"].as_u64()?; let kind = t["type"].as_str()?.to_owned(); let p = &t["properties"];
         let edit = TrackEdit { options: track_options_from_properties(p), source: Some(path.to_owned()), id, kind: kind.clone(), name: p["track_name"].as_str().unwrap_or("").into(), language: p["language_ietf"].as_str().or_else(|| p["language"].as_str()).unwrap_or("und").into(), default_track: p["default_track"].as_bool().unwrap_or(false), forced_track: p["forced_track"].as_bool().unwrap_or(false), include: true };
-        Some(Track { id, kind, codec: t["codec"].as_str().unwrap_or("?").to_owned(), selected: false, edit })
+        Some(Track { id, kind, codec: t["codec"].as_str().unwrap_or("?").to_owned(), codec_id: p["codec_id"].as_str().unwrap_or("").to_owned(), selected: false, edit })
     }).collect::<Vec<_>>();
     if tracks.is_empty() { return Err(format!("Nenhuma faixa encontrada em {}.", path.display())); }
     Ok(tracks)
 }
-struct Track { id: u64, kind: String, codec: String, selected: bool, edit: TrackEdit }
+struct Track { id: u64, kind: String, codec: String, codec_id: String, selected: bool, edit: TrackEdit }
 #[derive(Clone)]
 struct Attachment { id: u64, name: String, is_font: bool }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -377,7 +377,6 @@ impl App {
             }
         }
     }
-    fn output_directory(&self) -> Option<PathBuf> { self.preferences.output_directory.clone().or_else(settings::default_output) }
     fn open_preferences(&mut self) {
         self.preferences_draft = self.preferences.clone();
         self.installed_fonts = installed_fonts::list();
@@ -387,7 +386,6 @@ impl App {
     }
     fn apply_preferences(&mut self, ctx: &egui::Context) -> Result<(), String> {
         let mut draft = self.preferences_draft.clone();
-        if let Some(path) = &draft.output_directory { if !path.is_dir() { return Err("A pasta escolhida não existe ou não é acessível.".into()); } }
         let font_data = load_interface_font(draft.interface_font.as_deref(), draft.interface_font_index)?;
         draft.theme = self.themes.get(self.preferences_theme_draft).map(|theme| theme.name.clone());
         let path = settings::config_path().ok_or("Pasta de configurações não encontrada.")?;
@@ -559,7 +557,7 @@ impl App {
                         let kind = t["type"].as_str()?.to_string();
                         let properties = &t["properties"];
                         let edit = TrackEdit { options: track_options_from_properties(properties), source: None, id, kind: kind.clone(), name: properties["track_name"].as_str().unwrap_or("").into(), language: properties["language_ietf"].as_str().or_else(|| properties["language"].as_str()).unwrap_or("und").into(), default_track: properties["default_track"].as_bool().unwrap_or(false), forced_track: properties["forced_track"].as_bool().unwrap_or(false), include: true };
-                        Some(Track { id, kind, codec: t["codec"].as_str().unwrap_or("?").into(), selected: false, edit })
+                        Some(Track { id, kind, codec: t["codec"].as_str().unwrap_or("?").into(), codec_id: properties["codec_id"].as_str().unwrap_or("").into(), selected: false, edit })
                     }).collect()).unwrap_or_default();
                     let has_ass = json["tracks"].as_array().is_some_and(|a| a.iter().any(|t| matches!(t["properties"]["codec_id"].as_str(), Some("S_TEXT/ASS" | "S_TEXT/SSA"))));
                     let attachments = json["attachments"].as_array().map(|a| a.iter().filter_map(|item| {
@@ -628,7 +626,7 @@ impl App {
             Err(e) => self.message = format!("Não foi possível pré-visualizar a fonte: {e}"),
         }
     }
-    fn multiplex(&mut self, choose_destination: bool) {
+    fn multiplex(&mut self) {
         if self.extraction_rx.is_some() { self.message = "Aguarde a operação em andamento.".into(); return; }
         let Some(tab) = self.tabs.get(self.active) else { self.message = "Abra um MKV ou adicione faixas.".into(); return; };
         let source = tab.path.clone();
@@ -642,16 +640,12 @@ impl App {
             }
             _ => { self.message = "Opção de divisão inválida.".into(); return; }
         };
-        let destination = if choose_destination {
-            let suggestion = source.file_stem().and_then(|s| s.to_str()).map(|s| format!("{s} - editado.mkv")).unwrap_or_else(|| "Novo vídeo.mkv".into());
-            let mut dialog = rfd::FileDialog::new().set_title("Multiplexar como").add_filter("Matroska", &["mkv"]).set_file_name(suggestion);
-            if let Some(folder) = self.output_directory() { dialog = dialog.set_directory(folder); }
+        let destination = {
+            let suggestion = source.file_name().and_then(|s| s.to_str()).map(str::to_owned).unwrap_or_else(|| "Novo vídeo.mkv".into());
+            let mut dialog = rfd::FileDialog::new().set_title("Multiplexar").add_filter("Matroska", &["mkv"]).set_file_name(suggestion);
+            if let Some(folder) = source.parent().filter(|p| p.is_dir()) { dialog = dialog.set_directory(folder); }
             let Some(path) = dialog.save_file() else { return; };
             let mut path = path; if path.extension().is_none() { path.set_extension("mkv"); } path
-        } else {
-            let Some(folder) = self.output_directory() else { self.message = "Pasta de saída não encontrada.".into(); return; };
-            if let Err(error) = std::fs::create_dir_all(&folder) { self.message = format!("Falha ao criar pasta de saída: {error}"); return; }
-            match multiplex::default_destination(&folder, &source) { Ok(path) => path, Err(error) => { self.message = error; return; } }
         };
         let chapter_xml = match (&tab.chapter_xml, &tab.draft_chapters) {
             (Some(xml), _) => Some(xml.clone()),
@@ -670,28 +664,30 @@ impl App {
         if self.extraction_rx.is_some() { self.message = "Já existe uma extração em andamento.".into(); return; }
         let Some(tab) = self.tabs.get(self.active) else { return };
         let source = tab.path.clone();
-        let mut dialog = rfd::FileDialog::new().set_title("Escolha onde salvar a faixa");
-        if let Some(folder) = self.output_directory() { dialog = dialog.set_directory(folder); }
-        let Some(destination) = dialog.pick_folder() else { return; };
+        let Some(track) = tab.tracks.iter().find(|track| track.id == track_id && track.edit.source.is_none()) else { return; };
+        let number = tab.tracks.iter().filter(|item| item.kind == track.kind && item.edit.source.is_none()).position(|item| item.id == track_id).unwrap_or(0) as u64;
+        let suggestion = extraction::suggested_track_name(&track.kind, &track.codec, &track.codec_id, &track.edit.name, number);
+        let mut dialog = rfd::FileDialog::new().set_title("Extrair faixa").set_file_name(suggestion);
+        if let Some(folder) = source.parent().filter(|p| p.is_dir()) { dialog = dialog.set_directory(folder); }
+        let Some(destination) = dialog.save_file() else { return; };
         let (tx, rx) = mpsc::channel();
         self.extraction_rx = Some(rx);
         self.message = format!("Extraindo faixa {track_id}. Aguarde...");
-        std::thread::spawn(move || { let _ = tx.send(extraction::extract_track(source, destination, track_id)); });
+        std::thread::spawn(move || { let _ = tx.send(extraction::extract_track_to_file(source, destination, track_id)); });
     }
-    fn extract_all(&mut self, choose_destination: bool) {
+    fn extract_all(&mut self) {
         if self.extraction_rx.is_some() { self.message = "Já existe uma extração em andamento.".into(); return; }
         let Some(tab) = self.tabs.get(self.active) else { return };
         if tab.path.as_os_str().is_empty() { self.message = "Abra um arquivo MKV para extrair seu conteúdo.".into(); return; }
-        let Some(documents) = (if choose_destination {
-            let mut dialog = rfd::FileDialog::new().set_title("Escolha a pasta de destino da extração");
-            if let Some(folder) = self.output_directory() { dialog = dialog.set_directory(folder); }
-            dialog.pick_folder()
-        } else { self.output_directory() }) else { self.message = "Pasta de saída não encontrada.".into(); return; };
         let source = tab.path.clone();
+        let suggestion = source.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let mut dialog = rfd::FileDialog::new().set_title("Nome e local da pasta de extração").set_file_name(suggestion);
+        if let Some(folder) = source.parent().filter(|p| p.is_dir()) { dialog = dialog.set_directory(folder); }
+        let Some(destination) = dialog.save_file() else { return; };
         let (tx, rx) = mpsc::channel();
         self.extraction_rx = Some(rx);
         self.message = "Extraindo o conteúdo do MKV. Aguarde...".into();
-        std::thread::spawn(move || { let _ = tx.send(extraction::extract_all(source, documents)); });
+        std::thread::spawn(move || { let _ = tx.send(extraction::extract_all_to_folder(source, destination)); });
     }
 
 }
@@ -775,11 +771,11 @@ impl eframe::App for App {
                 if !i.modifiers.ctrl || i.modifiers.alt { return None; }
                 let shift = i.modifiers.shift;
                 if i.key_pressed(egui::Key::Z) { return Some(if shift { "redo_chapters" } else { "undo" }); }
-                if i.key_pressed(egui::Key::M) { Some(if shift { "multiplex_as" } else { "multiplex" }) }
+                if !shift && i.key_pressed(egui::Key::M) { Some("multiplex") }
                 else if !shift && i.key_pressed(egui::Key::O) { Some("open") }
                 else if !shift && i.key_pressed(egui::Key::N) { Some("new") }
                 else if !shift && i.key_pressed(egui::Key::Q) { Some("quit") }
-                else if i.key_pressed(egui::Key::E) { Some(if shift { "extract_as" } else { "extract" }) }
+                else if !shift && i.key_pressed(egui::Key::E) { Some("extract") }
                 else { None }
             });
             match action {
@@ -806,10 +802,8 @@ impl eframe::App for App {
                 }
                 Some("new") => self.new_project(),
                 Some("quit") => ctx.send_viewport_cmd(egui::ViewportCommand::Close),
-                Some("extract") => self.extract_all(false),
-                Some("extract_as") => self.extract_all(true),
-                Some("multiplex") => self.multiplex(false),
-                Some("multiplex_as") => self.multiplex(true),
+                Some("extract") => self.extract_all(),
+                Some("multiplex") => self.multiplex(),
                 Some("open") => if let Some(path) = rfd::FileDialog::new().add_filter("Matroska", &["mkv"]).pick_file() { self.open(path); },
                 _ => {}
             }
@@ -877,11 +871,9 @@ impl eframe::App for App {
                             if menu_action(ui, "Abrir", "Ctrl+O", true).clicked() { self.show_file_menu = false; if let Some(path) = rfd::FileDialog::new().add_filter("Matroska", &["mkv"]).pick_file() { self.open(path); } }
                             if menu_action(ui, "Editar cabeçalho", "", true).clicked() { self.show_file_menu = false; self.open_header_editor(); }
                             if menu_action(ui, "Novo", "Ctrl+N", true).clicked() { self.show_file_menu = false; self.new_project(); }
-                            if menu_action(ui, "Extrair", "Ctrl+E", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.extract_all(false); }
-                            if menu_action(ui, "Extrair como", "Ctrl+Shift+E", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.extract_all(true); }
+                            if menu_action(ui, "Extrair", "Ctrl+E", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.extract_all(); }
                             if menu_action(ui, "Opções de saída", "", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.show_mux_options = true; }
-                            if menu_action(ui, "Multiplexar", "Ctrl+M", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.multiplex(false); }
-                            if menu_action(ui, "Multiplexar como", "Ctrl+Shift+M", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.multiplex(true); }
+                            if menu_action(ui, "Multiplexar", "Ctrl+M", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.multiplex(); }
                             ui.separator();
                             if menu_action(ui, "Sair", "Ctrl+Q", true).clicked() { self.show_file_menu = false; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                         } else { ui.label("Atalho: Ctrl+O para abrir."); }
@@ -941,23 +933,6 @@ impl eframe::App for App {
                                         ui.set_min_width(ui.available_width());
                                         ui.label(egui::RichText::new("Idioma").strong());
                                         dropdown_button(ui, "Português (Brasil)", false);
-                                    });
-                                    ui.add_space(8.0);
-                                    egui::Frame::group(ui.style()).show(ui, |ui| {
-                                        ui.set_min_width(ui.available_width());
-                                        ui.label(egui::RichText::new("Pasta padrão").strong());
-                                        ui.label("Usada para extrações e arquivos multiplexados.");
-                                        let path = self.preferences_draft.output_directory.clone().or_else(settings::default_output);
-                                        let label = path.as_ref().map(|path| path.display().to_string()).unwrap_or_else(|| "Pasta Documentos não encontrada".into());
-                                        ui.label(truncate_text(&label, 60)).on_hover_text(&label);
-                                        ui.horizontal_wrapped(|ui| {
-                                            if ui.button("Escolher pasta…").clicked() {
-                                                let mut dialog = rfd::FileDialog::new().set_title("Escolha a pasta padrão");
-                                                if let Some(path) = path { dialog = dialog.set_directory(path); }
-                                                if let Some(path) = dialog.pick_folder() { self.preferences_draft.output_directory = Some(path); }
-                                            }
-                                            if ui.button("Restaurar padrão").clicked() { self.preferences_draft.output_directory = None; }
-                                        });
                                     });
                                 } else {
                                     ui.heading("Aparência"); ui.add_space(8.0);
@@ -1063,7 +1038,6 @@ impl eframe::App for App {
         let tracks_max = (screen.width() - 340.0).max(160.0);
         let edit_max = (screen.height() - 230.0).max(100.0);
         let mut context_menu_open = false;
-        let output_directory = self.output_directory();
         egui::SidePanel::left("tracks").resizable(true).default_width(300.0).min_width(160.0).max_width(tracks_max).show(ctx, |ui| {
             ui.heading("Faixas");
             if self.tabs.is_empty() {
@@ -1174,11 +1148,13 @@ impl eframe::App for App {
             if let Some((id, name, extracting)) = font_action {
                 if extracting {
                     if self.extraction_rx.is_some() { self.message = "Já existe uma extração em andamento.".into(); }
-                    else if let Some(destination) = { let mut dialog = rfd::FileDialog::new().set_title("Escolha onde salvar a fonte"); if let Some(folder) = &output_directory { dialog = dialog.set_directory(folder); } dialog.pick_folder() } {
+                    else if let Some(destination) = rfd::FileDialog::new().set_title("Extrair fonte").set_file_name(&name).save_file() {
                         let source = self.tabs[self.active].path.clone();
+                        let mut destination = destination;
+                        if destination.extension().is_none() { if let Some(ext) = std::path::Path::new(&name).extension() { destination.set_extension(ext); } }
                         let (tx, rx) = mpsc::channel(); self.extraction_rx = Some(rx);
                         self.message = "Extraindo fonte. Aguarde...".into();
-                        std::thread::spawn(move || { let _ = tx.send(extraction::extract_attachment(source, destination, id, &name)); });
+                        std::thread::spawn(move || { let _ = tx.send(extraction::extract_attachment_to_file(source, destination, id)); });
                     }
                 } else if let Some(tab) = self.tabs.get_mut(self.active) {
                     if let Some(index) = tab.attachments.iter().position(|a| a.id == id) {
@@ -1192,11 +1168,12 @@ impl eframe::App for App {
                 if extracting {
                     self.prepare_chapter_editor();
                     if self.extraction_rx.is_some() { self.message = "Já existe uma extração em andamento.".into(); }
-                    else if let Some(destination) = { let mut dialog = rfd::FileDialog::new().set_title("Escolha onde salvar os capítulos"); if let Some(folder) = &output_directory { dialog = dialog.set_directory(folder); } dialog.pick_folder() } {
+                    else if let Some(mut destination) = rfd::FileDialog::new().set_title("Extrair capítulos").add_filter("Capítulos XML", &["xml"]).set_file_name("capitulos.xml").save_file() {
+                        if destination.extension().is_none() { destination.set_extension("xml"); }
                         let tab = &self.tabs[self.active]; let source = tab.path.clone(); let xml = tab.chapter_xml.clone();
                         let (tx, rx) = mpsc::channel(); self.extraction_rx = Some(rx);
                         self.message = "Extraindo capítulos. Aguarde...".into();
-                        std::thread::spawn(move || { let _ = tx.send(extraction::extract_chapters(source, destination, xml)); });
+                        std::thread::spawn(move || { let _ = tx.send(extraction::extract_chapters_to_file(source, destination, xml)); });
                     }
                 } else if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.undo.push(UndoRemoval::Chapters(tab.chapters, tab.draft_chapters.take(), tab.chapter_xml.take()));
@@ -1745,7 +1722,7 @@ impl eframe::App for App {
                 if let Some(editor) = &self.header_editor {
                     let suggested = editor.source.file_stem().and_then(|name| name.to_str()).map(|name| format!("{name} - cabeçalho.mkv")).unwrap_or_else(|| "cabeçalho-editado.mkv".into());
                     let mut dialog = rfd::FileDialog::new().set_title("Criar cópia com cabeçalho editado").add_filter("Matroska", &["mkv"]).set_file_name(suggested);
-                    if let Some(folder) = self.output_directory() { dialog = dialog.set_directory(folder); }
+                    if let Some(folder) = editor.source.parent().filter(|p| p.is_dir()) { dialog = dialog.set_directory(folder); }
                     if let Some(mut destination) = dialog.save_file() {
                         if destination.extension().is_none() { destination.set_extension("mkv"); }
                         let editor = editor.clone(); let (tx, rx) = mpsc::channel(); self.extraction_rx = Some(rx); self.header_pending_destination = Some(destination.clone());
@@ -2154,7 +2131,7 @@ mod track_removal_tests {
     use super::*;
     fn project_with_track() -> FileTab {
         let edit = TrackEdit { options: TrackOptions::default(), source: None, id: 3, kind: "audio".into(), name: "Som".into(), language: "por".into(), default_track: true, forced_track: false, include: true };
-        FileTab { source_chapter_xml: None, preview_edition: None, preview_edition_count: 0, chapter_redo: vec![], saved_state: None, removed_attachment_ids: vec![], chapters_removed: false, path: PathBuf::new(), tracks: vec![Track { id: 3, kind: "audio".into(), codec: "FLAC".into(), selected: true, edit }], attachments: vec![], has_ass: false, chapters: 0, chapters_selected: false, draft_chapters: None, external: vec![PathBuf::from("legenda.ass")], project_path: None, chapter_xml: None, selected_external: None, undo: vec![] }
+        FileTab { source_chapter_xml: None, preview_edition: None, preview_edition_count: 0, chapter_redo: vec![], saved_state: None, removed_attachment_ids: vec![], chapters_removed: false, path: PathBuf::new(), tracks: vec![Track { id: 3, kind: "audio".into(), codec: "FLAC".into(), codec_id: "A_FLAC".into(), selected: true, edit }], attachments: vec![], has_ass: false, chapters: 0, chapters_selected: false, draft_chapters: None, external: vec![PathBuf::from("legenda.ass")], project_path: None, chapter_xml: None, selected_external: None, undo: vec![] }
     }
     #[test]
     fn excluir_e_desfazer_faixa_interna() {
@@ -2553,34 +2530,22 @@ mod additional_track_option_tests {
 mod preferences_tests {
     use super::*;
     #[test]
-    fn draft_preferences_do_not_change_current_output_until_applied() {
-        let mut app = App::default();
-        let original = tempfile::tempdir().unwrap(); let next = tempfile::tempdir().unwrap();
-        app.preferences.output_directory = Some(original.path().to_owned());
-        app.open_preferences();
-        app.preferences_draft.output_directory = Some(next.path().to_owned());
-        assert_eq!(app.output_directory().as_deref(), Some(original.path()));
-        app.show_preferences = false; app.open_preferences();
-        assert_eq!(app.preferences_draft.output_directory.as_deref(), Some(original.path()));
-    }
-    #[test]
     fn old_theme_names_are_migrated_without_losing_the_selection() {
         assert_eq!(theme::canonical_name("Grafite"), "Dark");
         assert_eq!(theme::canonical_name("Claro"), "White");
         assert_eq!(theme::canonical_name("Meu tema"), "Meu tema");
     }
     #[test]
-    fn settings_roundtrip_custom_output_and_theme() {
+    fn settings_roundtrip_theme_and_font() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("prefs.json");
-        let prefs = settings::Preferences { output_directory: Some(temp.path().join("Saída com espaços")), theme: Some("White".into()), interface_font: Some(temp.path().join("fonte.otf")), interface_font_index: 2 };
+        let prefs = settings::Preferences { theme: Some("White".into()), interface_font: Some(temp.path().join("fonte.otf")), interface_font_index: 2 };
         settings::write_to(&path, &prefs).unwrap();
         let loaded = settings::read_from(&path).unwrap();
-        assert_eq!(loaded.output_directory, prefs.output_directory);
         assert_eq!(loaded.theme.as_deref(), Some("White"));
         assert_eq!(loaded.interface_font, prefs.interface_font);
         assert_eq!(loaded.interface_font_index, 2);
-        let changed = settings::Preferences { output_directory: None, theme: Some("Dark".into()), interface_font: None, interface_font_index: 0 };
+        let changed = settings::Preferences { theme: Some("Dark".into()), interface_font: None, interface_font_index: 0 };
         settings::write_to(&path, &changed).unwrap();
         assert_eq!(settings::read_from(&path).unwrap().theme.as_deref(), Some("Dark"));
     }

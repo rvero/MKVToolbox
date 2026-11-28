@@ -1,4 +1,5 @@
-use std::{ffi::OsString, path::{Path, PathBuf}, process::Command};
+use std::{path::PathBuf, process::Command};
+#[cfg(test)] use std::path::Path;
 use crate::platform::CommandExt;
 use crate::TrackEdit;
 
@@ -142,14 +143,6 @@ fn output(job: Job) -> Result<String, String> {
     }
 }
 pub fn run(job: Job) -> Result<String, String> { output(job) }
-pub fn default_destination(folder: &Path, source: &Path) -> Result<PathBuf, String> {
-    let stem: OsString = source.file_stem().unwrap_or(std::ffi::OsStr::new("Novo vídeo")).into();
-    for n in 1..=10000 {
-        let mut name = stem.clone(); name.push(if n == 1 { " - editado.mkv".to_owned() } else { format!(" - editado ({n}).mkv") });
-        let path = folder.join(name); if !path.exists() { return Ok(path); }
-    }
-    Err("Não foi possível escolher um nome disponível.".into())
-}
 #[cfg(test)]
 mod tests {
     use super::*;
