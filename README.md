@@ -16,6 +16,7 @@ O aplicativo permite abrir vários arquivos em abas e visualizar o vídeo com o 
 - **Trabalhar em abas:** abra vários arquivos ao mesmo tempo e alterne entre eles na área de trabalho.
 - **Visualizar fontes:** veja as fontes anexadas ao arquivo e uma prévia ao passar o mouse sobre seus nomes.
 - **Personalizar a interface:** escolha entre os temas disponíveis e altere a fonte dos textos nas preferências.
+- **Alterar o idioma:** escolha português, inglês ou espanhol nas preferências, ou use o idioma do sistema. Quando o idioma do sistema não for um desses, o aplicativo usa inglês.
 
 ## Como baixar
 
@@ -54,4 +55,4 @@ A verificação automática funciona no AppImage e no aplicativo instalado no Wi
 
 ## Desenvolvimento
 
-As instruções para compilar, testar e publicar o projeto estão em [DESENVOLVIMENTO.md](DESENVOLVIMENTO.md).
+As instruções para compilar, testar e publicar o projeto estão em [DESENVOLVIMENTO.md](docs/DESENVOLVIMENTO.md).

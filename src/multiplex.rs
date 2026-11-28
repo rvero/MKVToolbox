@@ -52,7 +52,7 @@ fn output(job: Job) -> Result<String, String> {
         let stem = job.destination.file_stem().ok_or("Nome de saída inválido")?;
         let mut name = stem.to_os_string(); name.push(" - partes");
         let folder = parent.join(name);
-        if folder.exists() { return Err(format!("A pasta de saída já existe: {}. Escolha outro nome.", folder.display())); }
+        if folder.exists() { return Err(crate::i18n::format("A pasta de saída já existe: {}. Escolha outro nome.", &[&folder.display().to_string()])); }
     }
     let temp = tempfile::Builder::new().prefix("mkvtb-mux-").tempdir_in(parent).map_err(|e| e.to_string())?;
     let parts = temp.path().join("partes");
@@ -126,20 +126,20 @@ fn output(job: Job) -> Result<String, String> {
     }
     let result = cmd.output().map_err(|e| format!("Não foi possível iniciar mkvmerge: {e}"))?;
     if !matches!(result.status.code(), Some(0 | 1)) { return Err(format!("Falha na multiplexação: {}", String::from_utf8_lossy(&result.stdout))); }
-    let warning = if result.status.code() == Some(1) { " (o mkvmerge informou avisos)" } else { "" };
+    let warning = if result.status.code() == Some(1) { crate::i18n::tr(" (o mkvmerge informou avisos)") } else { "" };
     if job.split.is_some() {
         let files: Vec<_> = std::fs::read_dir(&parts).map_err(|e| e.to_string())?.filter_map(Result::ok).filter(|entry| entry.path().is_file()).collect();
         if files.is_empty() { return Err("O mkvmerge não criou os arquivos de saída.".into()); }
         let stem = job.destination.file_stem().ok_or("Nome de saída inválido")?;
         let mut folder_name = stem.to_os_string(); folder_name.push(" - partes");
         let folder = parent.join(folder_name);
-        if folder.exists() { return Err(format!("A pasta de saída já existe: {}. Escolha outro nome.", folder.display())); }
+        if folder.exists() { return Err(crate::i18n::format("A pasta de saída já existe: {}. Escolha outro nome.", &[&folder.display().to_string()])); }
         std::fs::rename(&parts, &folder).map_err(|e| format!("Não foi possível criar a pasta de saída: {e}"))?;
-        Ok(format!("Multiplexação concluída: {} partes em {}{}", files.len(), folder.display(), warning))
+        Ok(crate::i18n::format("Multiplexação concluída: {} partes em {}{}", &[&files.len().to_string(), &folder.display().to_string(), &warning]))
     } else {
         if !output.is_file() { return Err("O mkvmerge não criou o arquivo de saída.".into()); }
         std::fs::hard_link(&output, &job.destination).map_err(|e| format!("Não foi possível publicar o arquivo sem substituir outro: {e}"))?;
-        Ok(format!("Multiplexação concluída: {}{}", job.destination.display(), warning))
+        Ok(crate::i18n::format("Multiplexação concluída: {}{}", &[&job.destination.display().to_string(), &warning]))
     }
 }
 pub fn run(job: Job) -> Result<String, String> { output(job) }

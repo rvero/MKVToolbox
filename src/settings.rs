@@ -2,7 +2,7 @@ use std::{io::Write, path::{Path, PathBuf}};
 
 #[derive(Clone, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
-pub struct Preferences { pub theme: Option<String>, pub interface_font: Option<PathBuf>, pub interface_font_index: u32 }
+pub struct Preferences { pub theme: Option<String>, pub interface_font: Option<PathBuf>, pub interface_font_index: u32, pub language: crate::i18n::LanguagePreference }
 
 pub fn config_path() -> Option<PathBuf> { dirs::config_dir().map(|dir| dir.join("MKVToolbox").join("preferencias.json")) }
 pub fn read_from(path: &Path) -> Result<Preferences, String> {

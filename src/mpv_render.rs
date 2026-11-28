@@ -65,7 +65,7 @@ impl Player {
             let mpv = create(); if mpv.is_null() { return Err("Não foi possível criar o mpv".into()); }
             for (key, val) in [("config", "no"), ("vo", "libmpv"), ("input-ipc-server", pipe), ("idle", "yes"), ("keep-open", "yes")] {
                 let k = CString::new(key).unwrap(); let v = CString::new(val).map_err(|e| e.to_string())?;
-                if set(mpv, k.as_ptr(), v.as_ptr()) < 0 { destroy(mpv); return Err(format!("Falha na opção mpv {key}")); }
+                if set(mpv, k.as_ptr(), v.as_ptr()) < 0 { destroy(mpv); return Err(crate::i18n::format("Falha na opção mpv {}", &[key])); }
             }
             if init(mpv) < 0 { destroy(mpv); return Err("Falha ao iniciar libmpv".into()); }
             let mut gl_init = GlInit { get_proc_address: gl_proc, ctx: ptr::null_mut() };

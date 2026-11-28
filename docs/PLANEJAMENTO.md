@@ -66,7 +66,7 @@ A janela ampliada de seleção de idioma e a escolha dos marcadores foram confer
 
 - [ ] Adaptar e testar o aplicativo no Linux, incluindo interface, prévia com mpv, ferramentas do MKVToolNix, fontes, caminhos e preferências. O código e os testes passaram por `cargo check` cruzado para Linux x86_64; a execução nativa ainda não foi testada.
 - [ ] Testar a extração e a multiplexação, permissões de acesso a arquivos e integração com o ambiente gráfico.
-- [ ] Construir e testar o AppImage no Arch Linux. O script `linux/build-appimage.sh` prepara o pacote e suas dependências, mas ainda não foi executado em Linux.
+- [ ] Validar novamente no Arch Linux o AppImage gerado após as mudanças de organização e de idioma. Uma versão anterior foi testada; o script `packaging/linux/build-appimage.sh` prepara o pacote e suas dependências.
 - [ ] Futuramente, se solicitado, preparar o pacote Flatpak e submetê-lo ao Flathub após verificar licenças e dependências.
 - [ ] Futuramente, se solicitado, preparar e testar um pacote para o AUR.
 - [ ] Documentar instalação, limitações e manutenção das versões Linux.

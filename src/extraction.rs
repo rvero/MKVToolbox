@@ -68,7 +68,7 @@ pub fn suggested_track_name(kind: &str, codec: &str, codec_id: &str, name: &str,
     let mut spec = OsString::from(format!("{id}:")); spec.push(tmp.path().join(safe_name(name)));
     run(&[source.into_os_string(), "attachments".into(), spec])?;
     publish(tmp.path(), &target)?;
-    Ok(format!("Fonte extraída em {}.", target.display()))
+    Ok(crate::i18n::format("Fonte extraída em {}.", &[&target.display().to_string()]))
 }
 pub fn extract_attachment_to_file(source: PathBuf, destination: PathBuf, id: u64) -> Result<String, String> {
     let parent = destination.parent().ok_or("Destino inválido.")?;
@@ -77,7 +77,7 @@ pub fn extract_attachment_to_file(source: PathBuf, destination: PathBuf, id: u64
     let mut spec = OsString::from(format!("{id}:")); spec.push(tmp.path().join(name));
     run(&[source.into_os_string(), "attachments".into(), spec])?;
     publish(tmp.path(), parent)?;
-    Ok(format!("Fonte extraída em {}.", destination.display()))
+    Ok(crate::i18n::format("Fonte extraída em {}.", &[&destination.display().to_string()]))
 }
 #[cfg(test)] pub fn extract_chapters(source: PathBuf, destination: PathBuf, xml: Option<String>) -> Result<String, String> {
     use std::io::Write;
@@ -87,14 +87,14 @@ pub fn extract_attachment_to_file(source: PathBuf, destination: PathBuf, id: u64
     let path = target.join("capitulos.xml");
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).map_err(|e| e.to_string())?;
     file.write_all(&data).map_err(|e| e.to_string())?;
-    Ok(format!("Capítulos extraídos em {}.", path.display()))
+    Ok(crate::i18n::format("Capítulos extraídos em {}.", &[&path.display().to_string()]))
 }
 pub fn extract_chapters_to_file(source: PathBuf, destination: PathBuf, xml: Option<String>) -> Result<String, String> {
     use std::io::Write;
     let data = match xml { Some(xml) => xml.into_bytes(), None => run(&[source.into_os_string(), "chapters".into()])?.stdout };
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&destination).map_err(|e| e.to_string())?;
     file.write_all(&data).map_err(|e| e.to_string())?;
-    Ok(format!("Capítulos extraídos em {}.", destination.display()))
+    Ok(crate::i18n::format("Capítulos extraídos em {}.", &[&destination.display().to_string()]))
 }
 fn extract(source: PathBuf, documents: PathBuf, track_id: Option<u64>, named_folder: bool, destination: Option<PathBuf>) -> Result<String, String> {
     if source.as_os_str().is_empty() { return Err("Abra um arquivo MKV para extrair seu conteúdo.".into()); }
@@ -120,7 +120,7 @@ fn extract(source: PathBuf, documents: PathBuf, track_id: Option<u64>, named_fol
             let codec = track["codec"].as_str().unwrap_or("");
             let ext_override = match track["properties"]["codec_id"].as_str() { Some("S_TEXT/SSA") => Some("ssa"), Some("S_TEXT/ASS") => Some("ass"), _ => None };
             let Some(ext) = ext_override.or_else(|| extension(codec, kind)) else {
-                let issue = format!("faixa {id}: formato {codec} não suportado");
+                let issue = crate::i18n::format("faixa {}: formato {} não suportado", &[&id.to_string(), &codec]);
                 if destination.is_some() { return Err(issue); }
                 issues.push(issue); continue;
             };
@@ -168,8 +168,8 @@ fn extract(source: PathBuf, documents: PathBuf, track_id: Option<u64>, named_fol
         });
         match result { Ok(()) => count += 1, Err(e) => issues.push(format!("capítulos: {e}")) }
     }
-    let mut message = format!("Extração concluída: {count} arquivo(s) em {}.", folder.display());
-    if !issues.is_empty() { message.push_str(&format!(" Não extraídos: {}.", issues.join("; "))); }
+    let mut message = crate::i18n::format("Extração concluída: {} arquivo(s) em {}.", &[&count.to_string(), &folder.display().to_string()]);
+    if !issues.is_empty() { message.push_str(&crate::i18n::format(" Não extraídos: {}.", &[&issues.join("; ")])); }
     Ok(message)
 }
 #[cfg(test)]

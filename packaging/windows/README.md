@@ -5,7 +5,7 @@ O instalador usa Inno Setup 6 e inclui o programa, as ferramentas de linha de co
 Depois de compilar o programa em modo release, execute no PowerShell:
 
 ```powershell
-./windows/build-installer.ps1 `
+./packaging/windows/build-installer.ps1 `
   -Binary ./target/release/mkvtoolbox-prototipo.exe `
   -MkvToolNixDir 'C:\Program Files\MKVToolNix' `
   -MpvDir 'C:\caminho\para\libmpv' `

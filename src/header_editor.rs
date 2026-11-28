@@ -67,8 +67,8 @@ pub fn export(editor: &Editor, destination: &Path) -> Result<String, String> {
         for (key, before, after) in [("flag-hearing-impaired", original.hearing, track.hearing), ("flag-visual-impaired", original.visual, track.visual), ("flag-text-descriptions", original.description, track.description), ("flag-original", original.original, track.original), ("flag-commentary", original.commentary, track.commentary)] { set_optional_flag(&mut cmd, key, before, after); }
     }
     let result = cmd.output().map_err(|e| format!("Não foi possível iniciar mkvpropedit: {e}"))?;
-    if !matches!(result.status.code(), Some(0 | 1)) { return Err(format!("Não foi possível editar o cabeçalho: {} {}", String::from_utf8_lossy(&result.stdout), String::from_utf8_lossy(&result.stderr))); }
+    if !matches!(result.status.code(), Some(0 | 1)) { return Err(crate::i18n::format("Não foi possível editar o cabeçalho: {} {}", &[&String::from_utf8_lossy(&result.stdout), &String::from_utf8_lossy(&result.stderr)])); }
     std::fs::hard_link(&copy, destination).map_err(|e| format!("Não foi possível publicar a cópia sem substituir outro arquivo: {e}"))?;
-    let warning = if result.status.code() == Some(1) { " (com avisos do MKVToolNix)" } else { "" };
-    Ok(format!("Cópia com cabeçalho editado: {}{warning}", destination.display()))
+    let warning = if result.status.code() == Some(1) { crate::i18n::tr(" (com avisos do MKVToolNix)") } else { "" };
+    Ok(crate::i18n::format("Cópia com cabeçalho editado: {}{}", &[&destination.display().to_string(), &warning]))
 }

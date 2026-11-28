@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # Execute no Linux com Rust, MKVToolNix, libmpv, fontconfig e linuxdeploy instalados.
-project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+project_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 build_root="${MKVTB_BUILD_DIR:-$project_dir/target/appimage}"
 appdir="$build_root/MKVToolbox.AppDir"
 linuxdeploy="${LINUXDEPLOY:-linuxdeploy}"
@@ -29,8 +29,8 @@ mkdir -p "$appdir/usr/bin" "$build_root"
 install -m 755 "$binary" "$appdir/usr/bin/mkvtoolbox-prototipo"
 export OUTPUT="$build_root/MKVToolbox-x86_64.AppImage"
 "$linuxdeploy" --appdir "$appdir" \
-    --desktop-file "$project_dir/linux/mkvtoolbox.desktop" \
-    --icon-file "$project_dir/linux/app-icon.png" \
+    --desktop-file "$project_dir/packaging/linux/mkvtoolbox.desktop" \
+    --icon-file "$project_dir/packaging/linux/app-icon.png" \
     --executable "$binary" \
     --executable "$(command -v mkvmerge)" \
     --executable "$(command -v mkvextract)" \

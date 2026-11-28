@@ -21,7 +21,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 OutputDir={#OutputDir}
 OutputBaseFilename=MKVToolbox-Windows-x86_64-Setup
-SetupIconFile=..\assets\app-icon.ico
+SetupIconFile=..\..\assets\icons\app-icon.ico
 UninstallDisplayIcon={app}\MKVToolbox.exe
 Compression=lzma2
 SolidCompression=yes
@@ -41,7 +41,7 @@ Source: "{#StageDir}\THIRD-PARTY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\LICENCA-CLDR.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\LICENSE-LUCIDE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#StageDir}\ferramentas\*"; DestDir: "{app}\ferramentas"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\themes\*.txt"; DestDir: "{app}\themes"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "..\..\themes\*.txt"; DestDir: "{app}\themes"; Flags: onlyifdoesntexist uninsneveruninstall
 
 [Icons]
 Name: "{group}\MKVToolbox"; Filename: "{app}\MKVToolbox.exe"

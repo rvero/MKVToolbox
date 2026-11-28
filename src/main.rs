@@ -13,8 +13,12 @@ mod settings;
 mod installed_fonts;
 mod platform;
 mod update;
+mod i18n;
+mod ui;
+use ui::player::reconcile_pause;
+#[cfg(test)] use ui::player::{estimated_position, time_label};
+use ui::preferences::{interface_fonts, load_interface_font};
 use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::Command, sync::mpsc, time::Duration};
-#[cfg(windows)] use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use crate::platform::CommandExt;
 #[cfg(windows)] use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 
@@ -95,25 +99,6 @@ fn poll_player(pipe: String, tx: mpsc::Sender<PlayerStatus>) {
     });
 }
 
-fn reconcile_pause(status: &mut PlayerStatus, pending: &mut Option<(bool, std::time::Instant)>, frozen: Option<f64>) {
-    if let Some((requested, since)) = *pending {
-        if status.paused == requested || since.elapsed() > Duration::from_secs(2) { *pending = None; }
-        else { status.paused = requested; }
-    }
-    if status.paused { if let Some(position) = frozen { status.position = position; } }
-}
-
-fn estimated_position(position: f64, duration: f64, paused: bool, elapsed: Duration) -> f64 {
-    let estimate = position.max(0.0) + if paused { 0.0 } else { elapsed.min(Duration::from_millis(250)).as_secs_f64() };
-    if duration > 0.0 { estimate.min(duration) } else { estimate }
-}
-
-fn time_label(seconds: f64) -> String {
-    let centiseconds = (seconds.max(0.0) * 100.0).round() as u64;
-    let whole = centiseconds / 100;
-    format!("{}:{:02}:{:02}.{:02}", whole / 3600, whole / 60 % 60, whole % 60, centiseconds % 100)
-}
-
 fn truncate_text(text: &str, limit: usize) -> String {
     if text.chars().count() <= limit { return text.to_owned(); }
     let mut result: String = text.chars().take(limit.saturating_sub(1)).collect();
@@ -142,7 +127,7 @@ fn visible_tab_range(widths: &[f32], active: usize, available: f32, spacing: f32
     (start..end, overflow, (room - used).max(0.0))
 }
 fn tab_name(tab: &FileTab) -> String {
-    let name = if tab.path.as_os_str().is_empty() { tab.project_path.as_ref().and_then(|p| p.file_stem()).unwrap_or(std::ffi::OsStr::new("Sem título")).to_string_lossy() } else { tab.path.file_name().unwrap_or_default().to_string_lossy() };
+    let name = if tab.path.as_os_str().is_empty() { tab.project_path.as_ref().and_then(|p| p.file_stem()).unwrap_or(std::ffi::OsStr::new(i18n::tr("Sem título"))).to_string_lossy() } else { tab.path.file_name().unwrap_or_default().to_string_lossy() };
     let name = truncate_text(&name, 26);
     if tab.is_dirty() { format!("{name} *") } else { name }
 }
@@ -157,7 +142,7 @@ fn menu_item(ui: &mut egui::Ui, text: &str, active: bool, enabled: bool, width: 
 
 fn paint_dropdown_icon(ui: &egui::Ui, rect: egui::Rect, enabled: bool) {
     let color = if enabled { ui.visuals().text_color() } else { ui.visuals().weak_text_color() };
-    let icon = egui::Image::from_bytes("bytes://chevron-down.svg", &include_bytes!("../assets/lucide/chevron-down.svg")[..]).tint(color);
+    let icon = egui::Image::from_bytes("bytes://chevron-down.svg", &include_bytes!("../assets/icons/lucide/chevron-down.svg")[..]).tint(color);
     let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.right() - 10.0, rect.center().y), egui::vec2(12.0, 12.0));
     icon.paint_at(ui, icon_rect);
 }
@@ -207,24 +192,24 @@ fn track_options_from_properties(properties: &serde_json::Value) -> TrackOptions
 fn header_flag_picker(ui: &mut egui::Ui, label: &str, value: &mut Option<bool>) {
     ui.horizontal_wrapped(|ui| {
         ui.label(label);
-        egui::ComboBox::from_id_salt(label).selected_text(match value { None => "Não definido", Some(true) => "Sim", Some(false) => "Não" }).show_ui(ui, |ui| {
-            ui.selectable_value(value, None, "Não definido"); ui.selectable_value(value, Some(true), "Sim"); ui.selectable_value(value, Some(false), "Não");
+        egui::ComboBox::from_id_salt(label).selected_text(match value { None => crate::i18n::tr("Não definido"), Some(true) => crate::i18n::tr("Sim"), Some(false) => crate::i18n::tr("Não") }).show_ui(ui, |ui| {
+            ui.selectable_value(value, None, crate::i18n::tr("Não definido")); ui.selectable_value(value, Some(true), crate::i18n::tr("Sim")); ui.selectable_value(value, Some(false), crate::i18n::tr("Não"));
         });
     });
 }
 fn track_flag_picker(ui: &mut egui::Ui, label: &str, value: &mut Option<bool>) {
     ui.horizontal_wrapped(|ui| {
         ui.label(label);
-        egui::ComboBox::from_id_salt(label).selected_text(match value { None => "Manter original", Some(true) => "Sim", Some(false) => "Não" }).show_ui(ui, |ui| {
-            ui.selectable_value(value, None, "Manter original"); ui.selectable_value(value, Some(true), "Sim"); ui.selectable_value(value, Some(false), "Não");
+        egui::ComboBox::from_id_salt(label).selected_text(match value { None => crate::i18n::tr("Manter original"), Some(true) => crate::i18n::tr("Sim"), Some(false) => crate::i18n::tr("Não") }).show_ui(ui, |ui| {
+            ui.selectable_value(value, None, crate::i18n::tr("Manter original")); ui.selectable_value(value, Some(true), crate::i18n::tr("Sim")); ui.selectable_value(value, Some(false), crate::i18n::tr("Não"));
         });
     });
 }
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 struct TrackEdit { #[serde(default)] options: TrackOptions, #[serde(default)] source: Option<PathBuf>, id: u64, kind: String, name: String, language: String, default_track: bool, forced_track: bool, include: bool }
 fn identify_external_tracks(path: &std::path::Path) -> Result<Vec<Track>, String> {
-    let result = Command::new(tools::tool("mkvmerge.exe")).creation_flags(0x08000000).arg("-J").arg(path).output().map_err(|e| format!("Não foi possível identificar {}: {e}", path.display()))?;
-    if !result.status.success() { return Err(format!("Não foi possível identificar {}: {}", path.display(), String::from_utf8_lossy(&result.stderr))); }
+    let result = Command::new(tools::tool("mkvmerge.exe")).creation_flags(0x08000000).arg("-J").arg(path).output().map_err(|e| i18n::format("Não foi possível identificar {}: {}", &[&path.display().to_string(), &e.to_string()]))?;
+    if !result.status.success() { return Err(i18n::format("Não foi possível identificar {}: {}", &[&path.display().to_string(), &String::from_utf8_lossy(&result.stderr)])); }
     let json: serde_json::Value = serde_json::from_slice(&result.stdout).map_err(|e| e.to_string())?;
     let tracks = json["tracks"].as_array().ok_or("Arquivo sem faixas identificáveis.")?.iter().filter_map(|t| {
         let id = t["id"].as_u64()?; let kind = t["type"].as_str()?.to_owned(); let p = &t["properties"];
@@ -412,7 +397,7 @@ impl App {
     fn open_header_editor(&mut self) {
         if self.header_editor.as_ref().is_some_and(header_editor::Editor::changed) { self.show_header_editor = true; return; }
         let active = self.tabs.get(self.active).map(|tab| tab.path.clone()).filter(|path| !path.as_os_str().is_empty());
-        let selected = active.or_else(|| rfd::FileDialog::new().set_title("Abrir MKV para editar cabeçalho").add_filter("Matroska", &["mkv", "mka", "mks"]).pick_file());
+        let selected = active.or_else(|| rfd::FileDialog::new().set_title(crate::i18n::tr("Abrir MKV para editar cabeçalho")).add_filter("Matroska", &["mkv", "mka", "mks"]).pick_file());
         if let Some(source) = selected {
             match header_editor::Editor::load(source) {
                 Ok(editor) => { self.header_editor = Some(editor); self.show_header_editor = true; },
@@ -434,6 +419,9 @@ impl App {
         let path = settings::config_path().ok_or("Pasta de configurações não encontrada.")?;
         settings::write_to(&path, &draft)?;
         self.preferences = draft.clone(); self.preferences_draft = draft;
+        i18n::set(self.preferences.language.resolve());
+        self.language_query_cache = None;
+        self.edition_list_cache = None;
         self.selected_theme = self.preferences_theme_draft;
         self.interface_font_data = font_data;
         ctx.set_fonts(interface_fonts(self.interface_font_data.as_deref(), self.preferences.interface_font_index, self.preview_font_data.as_deref()));
@@ -568,7 +556,7 @@ impl App {
         } else {
             let chosen = if save_as {
                 let suggested = existing.as_ref().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| if tab.path.as_os_str().is_empty() { "Project01.mkvtb".into() } else { format!("{stem}.mkvtb") });
-                let Some(path) = rfd::FileDialog::new().set_title("Salvar projeto como").add_filter("Projeto MKVToolbox", &["mkvtb"]).set_file_name(suggested).save_file() else { return };
+                let Some(path) = rfd::FileDialog::new().set_title(crate::i18n::tr("Salvar projeto como")).add_filter("Projeto MKVToolbox", &["mkvtb"]).set_file_name(suggested).save_file() else { return };
                 let mut actual = path.clone();
                 if !actual.extension().is_some_and(|e| e.eq_ignore_ascii_case("mkvtb")) { actual.set_extension("mkvtb"); }
                 if actual != path && actual.exists() { self.message = format!("Não foi possível salvar o projeto: o arquivo já existe: {}.", actual.display()); return; }
@@ -685,7 +673,7 @@ impl App {
         };
         let destination = {
             let suggestion = source.file_name().and_then(|s| s.to_str()).map(str::to_owned).unwrap_or_else(|| "Novo vídeo.mkv".into());
-            let mut dialog = rfd::FileDialog::new().set_title("Multiplexar").add_filter("Matroska", &["mkv"]).set_file_name(suggestion);
+            let mut dialog = rfd::FileDialog::new().set_title(crate::i18n::tr("Multiplexar")).add_filter("Matroska", &["mkv"]).set_file_name(suggestion);
             if let Some(folder) = source.parent().filter(|p| p.is_dir()) { dialog = dialog.set_directory(folder); }
             let Some(path) = dialog.save_file() else { return; };
             let mut path = path; if path.extension().is_none() { path.set_extension("mkv"); } path
@@ -710,12 +698,12 @@ impl App {
         let Some(track) = tab.tracks.iter().find(|track| track.id == track_id && track.edit.source.is_none()) else { return; };
         let number = tab.tracks.iter().filter(|item| item.kind == track.kind && item.edit.source.is_none()).position(|item| item.id == track_id).unwrap_or(0) as u64;
         let suggestion = extraction::suggested_track_name(&track.kind, &track.codec, &track.codec_id, &track.edit.name, number);
-        let mut dialog = rfd::FileDialog::new().set_title("Extrair faixa").set_file_name(suggestion);
+        let mut dialog = rfd::FileDialog::new().set_title(crate::i18n::tr("Extrair faixa")).set_file_name(suggestion);
         if let Some(folder) = source.parent().filter(|p| p.is_dir()) { dialog = dialog.set_directory(folder); }
         let Some(destination) = dialog.save_file() else { return; };
         let (tx, rx) = mpsc::channel();
         self.extraction_rx = Some(rx);
-        self.message = format!("Extraindo faixa {track_id}. Aguarde...");
+        self.message = i18n::format("Extraindo faixa {}. Aguarde...", &[&track_id.to_string()]);
         std::thread::spawn(move || { let _ = tx.send(extraction::extract_track_to_file(source, destination, track_id)); });
     }
     fn extract_all(&mut self) {
@@ -724,7 +712,7 @@ impl App {
         if tab.path.as_os_str().is_empty() { self.message = "Abra um arquivo MKV para extrair seu conteúdo.".into(); return; }
         let source = tab.path.clone();
         let suggestion = source.file_stem().unwrap_or_default().to_string_lossy().into_owned();
-        let mut dialog = rfd::FileDialog::new().set_title("Nome e local da pasta de extração").set_file_name(suggestion);
+        let mut dialog = rfd::FileDialog::new().set_title(crate::i18n::tr("Nome e local da pasta de extração")).set_file_name(suggestion);
         if let Some(folder) = source.parent().filter(|p| p.is_dir()) { dialog = dialog.set_directory(folder); }
         let Some(destination) = dialog.save_file() else { return; };
         let (tx, rx) = mpsc::channel();
@@ -858,11 +846,11 @@ impl eframe::App for App {
         let mut help_rect = egui::Rect::NOTHING;
         egui::TopBottomPanel::top("top").show(ctx, |ui| {
             egui::menu::bar(ui, |ui| {
-                let file = menu_item(ui, "Arquivo", self.show_file_menu, true, 64.0); file_rect = file.rect;
+                let file = menu_item(ui, crate::i18n::tr("Arquivo"), self.show_file_menu, true, 64.0); file_rect = file.rect;
                 if file.hovered() || file.clicked() { self.show_file_menu = true; self.show_help = false; }
-                if menu_item(ui, "Informações", false, true, 95.0).clicked() { self.show_file_menu = false; self.show_help = false; self.show_information = true; }
-                if menu_item(ui, "Preferências", false, true, 95.0).clicked() { self.show_file_menu = false; self.show_help = false; self.open_preferences(); }
-                let help = menu_item(ui, "Ajuda", self.show_help, true, 58.0); help_rect = help.rect;
+                if menu_item(ui, crate::i18n::tr("Informações"), false, true, 95.0).clicked() { self.show_file_menu = false; self.show_help = false; self.show_information = true; }
+                if menu_item(ui, crate::i18n::tr("Preferências"), false, true, 95.0).clicked() { self.show_file_menu = false; self.show_help = false; self.open_preferences(); }
+                let help = menu_item(ui, crate::i18n::tr("Ajuda"), self.show_help, true, 58.0); help_rect = help.rect;
                 if help.hovered() || help.clicked() { self.show_help = true; self.show_file_menu = false; }
             });
             ui.separator();
@@ -885,7 +873,7 @@ impl eframe::App for App {
                     ui.painter().text(close_rect.center(), egui::Align2::CENTER_CENTER, "×", font.clone(), if close_response.hovered() { egui::Color32::WHITE } else { ui.visuals().text_color() });
                     if close_response.clicked() { close = Some(i); }
                     else if response.clicked() && !close_response.hovered() && self.active != i { self.active = i; self.load_preview = true; }
-                    let full_name = self.tabs[i].path.file_name().or_else(|| self.tabs[i].project_path.as_ref().and_then(|p| p.file_name())).unwrap_or(std::ffi::OsStr::new("Sem título")).to_string_lossy();
+                    let full_name = self.tabs[i].path.file_name().or_else(|| self.tabs[i].project_path.as_ref().and_then(|p| p.file_name())).unwrap_or(std::ffi::OsStr::new(i18n::tr("Sem título"))).to_string_lossy();
                     response.on_hover_text(full_name);
                 }
                 if overflow {
@@ -899,7 +887,7 @@ impl eframe::App for App {
                         });
                     }).response;
                     paint_dropdown_icon(ui, tabs_menu.rect, true);
-                    tabs_menu.on_hover_text("Projetos abertos");
+                    tabs_menu.on_hover_text(crate::i18n::tr("Projetos abertos"));
                 }
                 if let Some(i) = close { self.request_close_tab(i); }
             });
@@ -912,16 +900,16 @@ impl eframe::App for App {
                     egui::Frame::popup(ui.style()).show(ui, |ui| {
                         ui.set_min_width(if self.show_file_menu { 245.0 } else { 160.0 });
                         if self.show_file_menu {
-                            if menu_action(ui, "Abrir", "Ctrl+O", true).clicked() { self.show_file_menu = false; if let Some(path) = rfd::FileDialog::new().add_filter("Matroska", &["mkv"]).pick_file() { self.open(path); } }
-                            if menu_action(ui, "Editar cabeçalho", "", true).clicked() { self.show_file_menu = false; self.open_header_editor(); }
-                            if menu_action(ui, "Novo", "Ctrl+N", true).clicked() { self.show_file_menu = false; self.new_project(); }
-                            if menu_action(ui, "Extrair", "Ctrl+E", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.extract_all(); }
-                            if menu_action(ui, "Opções de saída", "", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.show_mux_options = true; }
-                            if menu_action(ui, "Multiplexar", "Ctrl+M", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.multiplex(); }
+                            if menu_action(ui, crate::i18n::tr("Abrir"), "Ctrl+O", true).clicked() { self.show_file_menu = false; if let Some(path) = rfd::FileDialog::new().add_filter("Matroska", &["mkv"]).pick_file() { self.open(path); } }
+                            if menu_action(ui, crate::i18n::tr("Editar cabeçalho"), "", true).clicked() { self.show_file_menu = false; self.open_header_editor(); }
+                            if menu_action(ui, crate::i18n::tr("Novo"), "Ctrl+N", true).clicked() { self.show_file_menu = false; self.new_project(); }
+                            if menu_action(ui, crate::i18n::tr("Extrair"), "Ctrl+E", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.extract_all(); }
+                            if menu_action(ui, crate::i18n::tr("Opções de saída"), "", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.show_mux_options = true; }
+                            if menu_action(ui, crate::i18n::tr("Multiplexar"), "Ctrl+M", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.multiplex(); }
                             ui.separator();
-                            if menu_action(ui, "Sair", "Ctrl+Q", true).clicked() { self.show_file_menu = false; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
+                            if menu_action(ui, crate::i18n::tr("Sair"), "Ctrl+Q", true).clicked() { self.show_file_menu = false; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
                         } else {
-                            if menu_action(ui, "Verificar atualizações", "", true).clicked() { self.show_help = false; self.check_updates(ctx, true); }
+                            if menu_action(ui, crate::i18n::tr("Verificar atualizações"), "", true).clicked() { self.show_help = false; self.check_updates(ctx, true); }
                         }
                     });
                 });
@@ -930,150 +918,7 @@ impl eframe::App for App {
             }
             if ctx.input(|i| i.key_pressed(egui::Key::Escape)) { self.show_file_menu = false; self.show_help = false; }
         }
-        if self.show_preferences || self.show_information {
-            let mut close = false;
-            let mut apply = false;
-            let mut close_after_apply = false;
-            let information = self.show_information;
-            let title = if information { "Informações" } else { "Preferências" };
-            let details = self.tabs.get(self.active).map(|tab| (tab.path.clone(), tab.tracks.iter().filter(|track| track.edit.include).count(), tab.chapters, tab.attachments.len()));
-            let id = egui::ViewportId::from_hash_of(if information { "information-window" } else { "preferences-window" });
-            let position = ctx.input(|i| i.viewport().outer_rect.map(|rect| rect.center() - egui::vec2(300.0, 210.0)));
-            let mut builder = egui::ViewportBuilder::default().with_title(title).with_inner_size([600.0, 420.0]).with_min_inner_size([400.0, 300.0]).with_taskbar(false);
-            if let Some(position) = position { builder = builder.with_position(position); }
-            ctx.show_viewport_immediate(id, builder, |ctx, _| {
-                if ctx.input(|i| i.viewport().close_requested()) { close = true; }
-                egui::TopBottomPanel::bottom("dialog-footer").show(ctx, |ui| {
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if information {
-                            if ui.button("Fechar").clicked() { close = true; }
-                        } else {
-                            if ui.button("Aplicar").clicked() { apply = true; }
-                            if ui.button("Cancelar").clicked() { close = true; }
-                            if ui.button("OK").clicked() { apply = true; close_after_apply = true; }
-                        }
-                    });
-                });
-                egui::CentralPanel::default().show(ctx, |ui| {
-                    ui.heading(title);
-                    if information {
-                        if let Some((path, tracks, chapters, attachments)) = &details {
-                            if path.as_os_str().is_empty() { ui.label("Projeto sem arquivo de origem."); } else { let label = format!("Arquivo: {}", path.display()); ui.label(truncate_text(&label, 80)).on_hover_text(label); }
-                            ui.label(format!("Faixas: {tracks} · Capítulos originais: {chapters} · Anexos: {attachments}"));
-                        } else { ui.label("Nenhum arquivo aberto."); }
-                    } else {
-                        ui.separator();
-                        ui.horizontal_top(|ui| {
-                            ui.vertical(|ui| {
-                                ui.set_width(125.0);
-                                if ui.selectable_label(self.preferences_page == 0, "Geral").clicked() { self.preferences_page = 0; }
-                                if ui.selectable_label(self.preferences_page == 1, "Aparência").clicked() { self.preferences_page = 1; }
-                            });
-                            ui.separator();
-                            egui::ScrollArea::vertical().id_salt("preferences-content").show(ui, |ui| {
-                              ui.vertical(|ui| {
-                                ui.set_min_width(ui.available_width());
-                                if self.preferences_page == 0 {
-                                    ui.heading("Geral"); ui.add_space(8.0);
-                                    egui::Frame::group(ui.style()).show(ui, |ui| {
-                                        ui.set_min_width(ui.available_width());
-                                        ui.label(egui::RichText::new("Idioma").strong());
-                                        dropdown_button(ui, "Português (Brasil)", false);
-                                    });
-                                } else {
-                                    ui.heading("Aparência"); ui.add_space(8.0);
-                                    egui::Frame::group(ui.style()).show(ui, |ui| {
-                                        ui.set_min_width(ui.available_width());
-                                        ui.label(egui::RichText::new("Tema").strong());
-                                        ui.horizontal_wrapped(|ui| {
-                                            for (index, theme) in self.themes.iter().enumerate() {
-                                                ui.vertical(|ui| {
-                                                    let (rect, response) = ui.allocate_exact_size(egui::vec2(32.0, 32.0), egui::Sense::click());
-                                                    ui.painter().rect_filled(rect.shrink(3.0), 4.0, theme.color);
-                                                    let stroke = if index == self.preferences_theme_draft { ui.visuals().selection.bg_fill } else { ui.visuals().widgets.inactive.bg_stroke.color };
-                                                    ui.painter().rect_stroke(rect, 4.0, egui::Stroke::new(if index == self.preferences_theme_draft { 2.0_f32 } else { 1.0_f32 }, stroke), egui::StrokeKind::Inside);
-                                                    if response.on_hover_text(&theme.name).clicked() { self.preferences_theme_draft = index; }
-                                                    if ui.selectable_label(index == self.preferences_theme_draft, truncate_text(&theme.name, 20)).clicked() { self.preferences_theme_draft = index; }
-                                                });
-                                            }
-                                        });
-                                        if ui.button("Recarregar temas").on_hover_text("Ler novamente os arquivos da pasta themes").clicked() {
-                                            let active = self.themes.get(self.selected_theme).map(|t| t.name.clone());
-                                            let draft = self.themes.get(self.preferences_theme_draft).map(|t| t.name.clone());
-                                            self.themes = theme::load();
-                                            self.selected_theme = active.and_then(|name| self.themes.iter().position(|t| t.name == name)).unwrap_or(0);
-                                            self.preferences_theme_draft = draft.and_then(|name| self.themes.iter().position(|t| t.name == name)).unwrap_or(self.selected_theme);
-                                            self.applied_theme = None;
-                                        }
-                                        let directory = format!("Pasta dos temas: {}", theme::directory().display());
-                                        ui.label(truncate_text(&directory, 55)).on_hover_text(directory);
-                                    });
-                                    ui.add_space(8.0);
-                                    egui::Frame::group(ui.style()).show(ui, |ui| {
-                                        ui.set_min_width(ui.available_width());
-                                        ui.label(egui::RichText::new("Fonte da interface").strong());
-                                        let current = self.preferences_draft.interface_font.as_ref().map(|path| {
-                                            self.installed_fonts.iter().find(|font| &font.path == path && font.index == self.preferences_draft.interface_font_index).map(|font| font.name.clone())
-                                                .unwrap_or_else(|| path.file_name().unwrap_or_default().to_string_lossy().into_owned())
-                                        }).unwrap_or_else(|| "Padrão".into());
-                                        egui::ComboBox::from_id_salt("interface-font-picker").width(240.0).truncate().selected_text(truncate_text(&current, 32)).show_ui(ui, |ui| {
-                                            ui.set_width(240.0);
-                                            if ui.selectable_label(self.preferences_draft.interface_font.is_none(), "Padrão").clicked() {
-                                                self.preferences_draft.interface_font = None; self.preferences_draft.interface_font_index = 0; ui.close_menu();
-                                            }
-                                            egui::ScrollArea::vertical().id_salt("installed-font-list").max_height(300.0)
-                                                .show_rows(ui, 22.0, self.installed_fonts.len(), |ui, range| {
-                                                    for font in &self.installed_fonts[range] {
-                                                        let selected = self.preferences_draft.interface_font.as_ref() == Some(&font.path) && self.preferences_draft.interface_font_index == font.index;
-                                                        let label = truncate_text(&font.name.replace(['\n', '\r'], " "), 36);
-                                                        let tooltip = format!("{}\n{}", font.name, font.path.display());
-                                                        if ui.add_sized([220.0, 22.0], egui::Button::new(label).selected(selected).frame(false).truncate()).on_hover_text(tooltip).clicked() {
-                                                            self.preferences_draft.interface_font = Some(font.path.clone()); self.preferences_draft.interface_font_index = font.index; ui.close_menu();
-                                                        }
-                                                    }
-                                                });
-                                        });
-                                        if ui.button("Escolher arquivo de fonte…").on_hover_text("Selecione um arquivo TTF ou OTF.").clicked() {
-                                            let mut dialog = rfd::FileDialog::new().set_title("Escolha a fonte da interface").add_filter("Fontes", &["ttf", "otf"]);
-                                            if let Some(path) = &self.preferences_draft.interface_font { if let Some(parent) = path.parent() { dialog = dialog.set_directory(parent); } }
-                                            if let Some(path) = dialog.pick_file() { self.preferences_draft.interface_font = Some(path); self.preferences_draft.interface_font_index = 0; }
-                                        }
-                                    });
-                                }
-                                if !self.preferences_error.is_empty() { ui.colored_label(ui.visuals().error_fg_color, &self.preferences_error); }
-                              });
-                            });
-                        });
-                    }
-                });
-            });
-            if apply && !information {
-                match self.apply_preferences(ctx) {
-                    Ok(()) => { self.preferences_error.clear(); if close_after_apply { close = true; } },
-                    Err(error) => self.preferences_error = format!("Não foi possível aplicar: {error}"),
-                }
-            }
-            if close {
-                self.show_preferences = false;
-                self.show_information = false;
-                #[cfg(windows)] if self.disabled_parent != 0 { unsafe { EnableWindow(self.disabled_parent as _, 1); } self.disabled_parent = 0; }
-            } else if self.disabled_parent == 0 {
-                #[cfg(windows)]
-                if let Ok(handle) = frame.window_handle() {
-                    if let RawWindowHandle::Win32(handle) = handle.as_raw() {
-                        let owner = handle.hwnd.get() as _;
-                        if window_owner::attach_dialog(title, owner) {
-                            self.disabled_parent = handle.hwnd.get() as usize;
-                            unsafe { EnableWindow(owner, 0); }
-                            ctx.send_viewport_cmd_to(id, egui::ViewportCommand::Focus);
-                        } else {
-                            // Do not block the main window until the dialog exists and is owned.
-                            ctx.request_repaint_after(Duration::from_millis(50));
-                        }
-                    }
-                }
-            }
-        }
+        self.show_preferences_and_information(ctx, frame);
         if self.applied_theme != Some(self.selected_theme) {
             if let Some(theme) = self.themes.get(self.selected_theme) {
                 ctx.set_visuals(theme.visuals.clone());
@@ -1085,21 +930,21 @@ impl eframe::App for App {
         let edit_max = (screen.height() - 230.0).max(100.0);
         let mut context_menu_open = false;
         egui::SidePanel::left("tracks").resizable(true).default_width(300.0).min_width(160.0).max_width(tracks_max).show(ctx, |ui| {
-            ui.heading("Faixas");
+            ui.heading(crate::i18n::tr("Faixas"));
             if self.tabs.is_empty() {
                 let (rect, response) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click());
                 let color = ui.visuals().weak_text_color();
                 let font = egui::TextStyle::Body.resolve(ui.style());
                 let center = rect.center();
-                ui.painter().text(center + egui::vec2(0.0, -12.0), egui::Align2::CENTER_CENTER, "Clique duas vezes ou arraste arquivos", font.clone(), color);
-                let left = ui.painter().layout_no_wrap("ou vá em Arquivo".into(), font.clone(), color);
-                let right = ui.painter().layout_no_wrap("Abrir".into(), font.clone(), color);
+                ui.painter().text(center + egui::vec2(0.0, -12.0), egui::Align2::CENTER_CENTER, crate::i18n::tr("Clique duas vezes ou arraste arquivos"), font.clone(), color);
+                let left = ui.painter().layout_no_wrap(crate::i18n::tr("ou vá em Arquivo").into(), font.clone(), color);
+                let right = ui.painter().layout_no_wrap(crate::i18n::tr("Abrir").into(), font.clone(), color);
                 let icon_size = 15.0;
                 let total = left.size().x + right.size().x + icon_size + 12.0;
                 let x = center.x - total / 2.0;
                 ui.painter().galley(egui::pos2(x, center.y + 9.0 - left.size().y / 2.0), left.clone(), color);
                 let icon_x = x + left.size().x + 5.0;
-                ui.put(egui::Rect::from_center_size(egui::pos2(icon_x + icon_size / 2.0, center.y + 9.0), egui::vec2(icon_size, icon_size)), egui::Image::from_bytes("bytes://arrow-right.svg", &include_bytes!("../assets/lucide/arrow-right.svg")[..]).sense(egui::Sense::hover()));
+                ui.put(egui::Rect::from_center_size(egui::pos2(icon_x + icon_size / 2.0, center.y + 9.0), egui::vec2(icon_size, icon_size)), egui::Image::from_bytes("bytes://arrow-right.svg", &include_bytes!("../assets/icons/lucide/arrow-right.svg")[..]).sense(egui::Sense::hover()));
                 ui.painter().galley(egui::pos2(icon_x + icon_size + 5.0, center.y + 9.0 - right.size().y / 2.0), right, color);
                 if response.double_clicked() { if let Some(path) = rfd::FileDialog::new().add_filter("Matroska", &["mkv"]).pick_file() { self.open(path); } }
                 return;
@@ -1117,18 +962,18 @@ impl eframe::App for App {
                         let id = ui.make_persistent_id("fonts");
                         let mut state = egui::collapsing_header::CollapsingState::load_with_default_open(ui.ctx(), id, false);
                         let header = ui.horizontal(|ui| {
-                            let folder = ui.add(egui::Image::from_bytes("bytes://folder.svg", &include_bytes!("../assets/lucide/folder.svg")[..]).fit_to_exact_size(egui::vec2(16.0, 16.0)).sense(egui::Sense::click()));
-                            let (uri, bytes): (&str, &[u8]) = if state.is_open() { ("bytes://chevron-down.svg", include_bytes!("../assets/lucide/chevron-down.svg")) } else { ("bytes://chevron-right.svg", include_bytes!("../assets/lucide/chevron-right.svg")) };
+                            let folder = ui.add(egui::Image::from_bytes("bytes://folder.svg", &include_bytes!("../assets/icons/lucide/folder.svg")[..]).fit_to_exact_size(egui::vec2(16.0, 16.0)).sense(egui::Sense::click()));
+                            let (uri, bytes): (&str, &[u8]) = if state.is_open() { ("bytes://chevron-down.svg", include_bytes!("../assets/icons/lucide/chevron-down.svg")) } else { ("bytes://chevron-right.svg", include_bytes!("../assets/icons/lucide/chevron-right.svg")) };
                             let arrow = ui.add(egui::Button::image(egui::Image::from_bytes(uri.to_owned(), bytes.to_vec()).fit_to_exact_size(egui::vec2(14.0, 14.0))).frame(false));
-                            let label = ui.add(egui::Label::new("Fonts").sense(egui::Sense::click()));
+                            let label = ui.add(egui::Label::new(i18n::tr("Fontes")).sense(egui::Sense::click()));
                             if folder.clicked() || arrow.clicked() || label.clicked() { state.toggle(ui); }
                         });
                         state.show_body_indented(&header.response, ui, |ui| {
                             let fonts: Vec<_> = tab.attachments.iter().filter(|a| a.is_font).collect();
-                            if fonts.is_empty() { ui.label("Nenhuma fonte anexada ao MKV."); }
+                            if fonts.is_empty() { ui.label(crate::i18n::tr("Nenhuma fonte anexada ao MKV.")); }
                             for font in fonts {
                                 ui.horizontal(|ui| {
-                                    ui.add(egui::Image::from_bytes("bytes://file-type.svg", &include_bytes!("../assets/lucide/file-type.svg")[..]).fit_to_exact_size(egui::vec2(15.0, 15.0)));
+                                    ui.add(egui::Image::from_bytes("bytes://file-type.svg", &include_bytes!("../assets/icons/lucide/file-type.svg")[..]).fit_to_exact_size(egui::vec2(15.0, 15.0)));
                                     let selected = self.selected_font.as_ref().is_some_and(|(source, name)| source == &tab.path && name == &font.name);
                                     let font_label = truncate_text(&font.name, 30);
                                     let response = ui.add(egui::Label::new(&font_label).sense(egui::Sense::click()));
@@ -1138,8 +983,8 @@ impl eframe::App for App {
                                         ui.painter().text(response.rect.left_center(), egui::Align2::LEFT_CENTER, &font_label, egui::TextStyle::Body.resolve(ui.style()), ui.visuals().text_color());
                                     }
                                     response.context_menu(|ui| {
-                                        if ui.button("Extrair fonte").clicked() { font_action = Some((font.id, font.name.clone(), true)); ui.close_menu(); }
-                                        if ui.button("Excluir fonte").clicked() { font_action = Some((font.id, font.name.clone(), false)); ui.close_menu(); }
+                                        if ui.button(crate::i18n::tr("Extrair fonte")).clicked() { font_action = Some((font.id, font.name.clone(), true)); ui.close_menu(); }
+                                        if ui.button(crate::i18n::tr("Excluir fonte")).clicked() { font_action = Some((font.id, font.name.clone(), false)); ui.close_menu(); }
                                     });
                                     context_menu_open |= response.context_menu_opened();
                                     if response.secondary_clicked() { self.right_selected_font = Some((tab.path.clone(), font.id)); self.selected_font = Some((tab.path.clone(), font.name.clone())); }
@@ -1161,7 +1006,7 @@ impl eframe::App for App {
                                             ui.label(egui::RichText::new(truncate_text(&font.name, 70)).strong());
                                             if loaded {
                                                 ui.label(egui::RichText::new("Lorem ipsum dolor sit amet, consectetur adipiscing elit.").font(egui::FontId::new(20.0, egui::FontFamily::Name("fonte-anexada".into()))));
-                                            } else { ui.label("Carregando prévia..."); }
+                                            } else { ui.label(crate::i18n::tr("Carregando prévia...")); }
                                         });
                                     }
                                 });
@@ -1178,11 +1023,11 @@ impl eframe::App for App {
                     if response.hovered() && !tab.chapters_selected { ui.painter().rect_filled(rect.shrink(0.5), 2.0, ui.visuals().widgets.hovered.weak_bg_fill); }
                     if tab.chapters_selected && self.right_selected_chapter.as_ref() == Some(&tab.path) { ui.painter().rect_filled(rect.shrink(0.5), 2.0, ui.visuals().widgets.hovered.weak_bg_fill); }
                     if tab.chapters_selected { ui.painter().rect_stroke(rect.shrink(0.5), 2.0, egui::Stroke::new(1.0_f32, ui.visuals().selection.bg_fill), egui::StrokeKind::Inside); }
-                    ui.put(egui::Rect::from_min_size(rect.left_top() + egui::vec2(5.0, 5.0), egui::vec2(16.0, 16.0)), egui::Image::from_bytes("bytes://book-open.svg", &include_bytes!("../assets/lucide/book-open.svg")[..]).sense(egui::Sense::hover()));
-                    ui.painter().text(rect.left_center() + egui::vec2(26.0, 0.0), egui::Align2::LEFT_CENTER, format!("Capítulos ({})", count), egui::TextStyle::Body.resolve(ui.style()), ui.visuals().text_color());
+                    ui.put(egui::Rect::from_min_size(rect.left_top() + egui::vec2(5.0, 5.0), egui::vec2(16.0, 16.0)), egui::Image::from_bytes("bytes://book-open.svg", &include_bytes!("../assets/icons/lucide/book-open.svg")[..]).sense(egui::Sense::hover()));
+                    ui.painter().text(rect.left_center() + egui::vec2(26.0, 0.0), egui::Align2::LEFT_CENTER, i18n::format("Capítulos ({})", &[&count.to_string()]), egui::TextStyle::Body.resolve(ui.style()), ui.visuals().text_color());
                     response.context_menu(|ui| {
-                        if ui.button("Extrair capítulos").clicked() { chapter_action = Some(true); ui.close_menu(); }
-                        if ui.button("Excluir capítulos").clicked() { chapter_action = Some(false); ui.close_menu(); }
+                        if ui.button(crate::i18n::tr("Extrair capítulos")).clicked() { chapter_action = Some(true); ui.close_menu(); }
+                        if ui.button(crate::i18n::tr("Excluir capítulos")).clicked() { chapter_action = Some(false); ui.close_menu(); }
                     });
                     context_menu_open |= response.context_menu_opened();
                     if response.secondary_clicked() { self.right_selected_chapter = Some(tab.path.clone()); }
@@ -1194,7 +1039,7 @@ impl eframe::App for App {
             if let Some((id, name, extracting)) = font_action {
                 if extracting {
                     if self.extraction_rx.is_some() { self.message = "Já existe uma extração em andamento.".into(); }
-                    else if let Some(destination) = rfd::FileDialog::new().set_title("Extrair fonte").set_file_name(&name).save_file() {
+                    else if let Some(destination) = rfd::FileDialog::new().set_title(crate::i18n::tr("Extrair fonte")).set_file_name(&name).save_file() {
                         let source = self.tabs[self.active].path.clone();
                         let mut destination = destination;
                         if destination.extension().is_none() { if let Some(ext) = std::path::Path::new(&name).extension() { destination.set_extension(ext); } }
@@ -1214,7 +1059,7 @@ impl eframe::App for App {
                 if extracting {
                     self.prepare_chapter_editor();
                     if self.extraction_rx.is_some() { self.message = "Já existe uma extração em andamento.".into(); }
-                    else if let Some(mut destination) = rfd::FileDialog::new().set_title("Extrair capítulos").add_filter("Capítulos XML", &["xml"]).set_file_name("capitulos.xml").save_file() {
+                    else if let Some(mut destination) = rfd::FileDialog::new().set_title(crate::i18n::tr("Extrair capítulos")).add_filter(crate::i18n::tr("Capítulos XML"), &["xml"]).set_file_name("capitulos.xml").save_file() {
                         if destination.extension().is_none() { destination.set_extension("xml"); }
                         let tab = &self.tabs[self.active]; let source = tab.path.clone(); let xml = tab.chapter_xml.clone();
                         let (tx, rx) = mpsc::channel(); self.extraction_rx = Some(rx);
@@ -1235,7 +1080,7 @@ impl eframe::App for App {
                     if !track.edit.include { continue; }
                     let kind = match track.kind.as_str() { "subtitles" => "sub", "audio" => "audio", "video" => "video", _ => "" };
                     let active = track.edit.source.is_none() && self.status.tracks.iter().any(|(index, mpv_kind, _, selected)| *index == track.id && mpv_kind == kind && *selected);
-                    let label = match track.kind.as_str() { "video" => "Vídeo", "audio" => "Áudio", "subtitles" => "Legenda", _ => "Faixa" };
+                    let label = i18n::tr(match track.kind.as_str() { "video" => "Vídeo", "audio" => "Áudio", "subtitles" => "Legenda", _ => "Faixa" });
                     let text = if let Some(path) = &track.edit.source { format!("{} | {} | {} — {}", track.id, label, track.codec, path.file_name().unwrap_or_default().to_string_lossy()) } else { format!("{} | {} | {}", track.id, label, track.codec) };
                     let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::click());
                     if response.hovered() && !track.selected { ui.painter().rect_filled(rect.shrink(0.5), 2.0, ui.visuals().widgets.hovered.weak_bg_fill); }
@@ -1246,18 +1091,18 @@ impl eframe::App for App {
                         ui.painter().rect_stroke(rect.shrink(0.5), 2.0, egui::Stroke::new(1.0_f32, ui.visuals().selection.bg_fill), egui::StrokeKind::Inside);
                     }
                     let (uri, bytes): (&str, &[u8]) = match track.kind.as_str() {
-                        "video" => ("bytes://video.svg", include_bytes!("../assets/lucide/video.svg")),
-                        "audio" => ("bytes://audio-lines.svg", include_bytes!("../assets/lucide/audio-lines.svg")),
-                        "subtitles" => ("bytes://captions.svg", include_bytes!("../assets/lucide/captions.svg")),
-                        _ => ("bytes://file.svg", include_bytes!("../assets/lucide/file.svg")),
+                        "video" => ("bytes://video.svg", include_bytes!("../assets/icons/lucide/video.svg")),
+                        "audio" => ("bytes://audio-lines.svg", include_bytes!("../assets/icons/lucide/audio-lines.svg")),
+                        "subtitles" => ("bytes://captions.svg", include_bytes!("../assets/icons/lucide/captions.svg")),
+                        _ => ("bytes://file.svg", include_bytes!("../assets/icons/lucide/file.svg")),
                     };
                     ui.put(egui::Rect::from_min_size(rect.left_top() + egui::vec2(5.0, 5.0), egui::vec2(16.0, 16.0)), egui::Image::from_bytes(uri.to_owned(), bytes.to_vec()).sense(egui::Sense::hover()));
                     if active { ui.painter().circle_filled(rect.left_center() + egui::vec2(26.0, 0.0), 3.0, ui.visuals().selection.bg_fill); }
                     ui.painter().with_clip_rect(rect).text(rect.left_center() + egui::vec2(34.0, 0.0), egui::Align2::LEFT_CENTER, truncate_text(&text, 50), egui::TextStyle::Body.resolve(ui.style()), ui.visuals().text_color());
                     if text.chars().count() > 50 { response.clone().on_hover_text(&text); }
                     response.context_menu(|ui| {
-                        if track.edit.source.is_none() && ui.button("Extrair faixa").clicked() { extract_track_id = Some(track.id); ui.close_menu(); }
-                        if ui.button("Excluir faixa").clicked() { remove = Some(i); ui.close_menu(); }
+                        if track.edit.source.is_none() && ui.button(crate::i18n::tr("Extrair faixa")).clicked() { extract_track_id = Some(track.id); ui.close_menu(); }
+                        if ui.button(crate::i18n::tr("Excluir faixa")).clicked() { remove = Some(i); ui.close_menu(); }
                     });
                     context_menu_open |= response.context_menu_opened();
                     if response.secondary_clicked() {
@@ -1282,9 +1127,9 @@ impl eframe::App for App {
             if let Some(track_id) = extract_track_id { self.extract_track(track_id); }
             if let Some(tab) = self.tabs.get(self.active) {
                 let other = tab.attachments.iter().filter(|a| !a.is_font || !tab.has_ass).count();
-                if other > 0 { ui.collapsing(format!("Anexos ({})", other), |ui| {
+                if other > 0 { ui.collapsing(i18n::format("Anexos ({})", &[&other.to_string()]), |ui| {
                     for attachment in tab.attachments.iter().filter(|a| !a.is_font || !tab.has_ass) {
-                        ui.horizontal(|ui| { ui.add(egui::Image::from_bytes("bytes://paperclip.svg", &include_bytes!("../assets/lucide/paperclip.svg")[..]).fit_to_exact_size(egui::vec2(15.0, 15.0))); ui.label(truncate_text(&attachment.name, 40)).on_hover_text(&attachment.name); });
+                        ui.horizontal(|ui| { ui.add(egui::Image::from_bytes("bytes://paperclip.svg", &include_bytes!("../assets/icons/lucide/paperclip.svg")[..]).fit_to_exact_size(egui::vec2(15.0, 15.0))); ui.label(truncate_text(&attachment.name, 40)).on_hover_text(&attachment.name); });
                     }
                 }); }
             }
@@ -1305,17 +1150,17 @@ impl eframe::App for App {
                     let name = path.file_name().unwrap_or_default().to_string_lossy();
                     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
                     let (uri, bytes): (&str, &[u8]) = match ext.as_str() {
-                        "srt" | "ass" | "ssa" | "vtt" | "sup" => ("bytes://captions.svg", include_bytes!("../assets/lucide/captions.svg")),
-                        "aac" | "ac3" | "eac3" | "dts" | "flac" | "mp3" | "wav" | "mka" => ("bytes://audio-lines.svg", include_bytes!("../assets/lucide/audio-lines.svg")),
-                        "ttf" | "otf" | "ttc" => ("bytes://file-type.svg", include_bytes!("../assets/lucide/file-type.svg")),
-                        "xml" | "txt" => ("bytes://book-open.svg", include_bytes!("../assets/lucide/book-open.svg")),
-                        _ => ("bytes://video.svg", include_bytes!("../assets/lucide/video.svg")),
+                        "srt" | "ass" | "ssa" | "vtt" | "sup" => ("bytes://captions.svg", include_bytes!("../assets/icons/lucide/captions.svg")),
+                        "aac" | "ac3" | "eac3" | "dts" | "flac" | "mp3" | "wav" | "mka" => ("bytes://audio-lines.svg", include_bytes!("../assets/icons/lucide/audio-lines.svg")),
+                        "ttf" | "otf" | "ttc" => ("bytes://file-type.svg", include_bytes!("../assets/icons/lucide/file-type.svg")),
+                        "xml" | "txt" => ("bytes://book-open.svg", include_bytes!("../assets/icons/lucide/book-open.svg")),
+                        _ => ("bytes://video.svg", include_bytes!("../assets/icons/lucide/video.svg")),
                     };
                     ui.horizontal(|ui| {
                         ui.add(egui::Image::from_bytes(uri.to_owned(), bytes.to_vec()).fit_to_exact_size(egui::vec2(16.0, 16.0)));
-                        let row = ui.selectable_label(tab.selected_external == Some(index), format!("{} (externo)", truncate_text(&name, 42))).on_hover_text(path.display().to_string());
+                        let row = ui.selectable_label(tab.selected_external == Some(index), i18n::format("{} (externo)", &[&truncate_text(&name, 42)])).on_hover_text(path.display().to_string());
                         if row.clicked() { select_external = Some(index); }
-                        row.context_menu(|ui| { if ui.button("Excluir faixa").clicked() { remove_external = Some(index); ui.close_menu(); } });
+                        row.context_menu(|ui| { if ui.button(crate::i18n::tr("Excluir faixa")).clicked() { remove_external = Some(index); ui.close_menu(); } });
                         context_menu_open |= row.context_menu_opened();
                     });
                 }
@@ -1328,13 +1173,13 @@ impl eframe::App for App {
             let remaining = ui.available_size();
             let (_, blank) = ui.allocate_exact_size(egui::vec2(remaining.x, (remaining.y - 48.0).max(0.0)), egui::Sense::click());
             blank.context_menu(|ui| {
-                if can_create && ui.button("Criar capítulos").clicked() { request_create_chapters = true; ui.close_menu(); }
-                if ui.button("Adicionar faixas").clicked() { request_add_files = true; ui.close_menu(); }
+                if can_create && ui.button(crate::i18n::tr("Criar capítulos")).clicked() { request_create_chapters = true; ui.close_menu(); }
+                if ui.button(crate::i18n::tr("Adicionar faixas")).clicked() { request_add_files = true; ui.close_menu(); }
             });
             context_menu_open |= blank.context_menu_opened();
-            let add_button = ui.add(egui::Button::image(egui::Image::from_bytes("bytes://add-button.svg", &include_bytes!("../assets/lucide/add-button.svg")[..]).fit_to_exact_size(egui::vec2(32.0, 32.0))).frame(false).min_size(egui::vec2(32.0, 32.0)));
+            let add_button = ui.add(egui::Button::image(egui::Image::from_bytes("bytes://add-button.svg", &include_bytes!("../assets/icons/lucide/add-button.svg")[..]).fit_to_exact_size(egui::vec2(32.0, 32.0))).frame(false).min_size(egui::vec2(32.0, 32.0)));
             if add_button.hovered() { ui.painter().rect_filled(add_button.rect, 2.0, egui::Color32::from_white_alpha(40)); }
-            if add_button.on_hover_text("Adicionar arquivos").clicked() { request_add_files = true; }
+            if add_button.on_hover_text(crate::i18n::tr("Adicionar arquivos")).clicked() { request_add_files = true; }
             if request_create_chapters {
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     tab.chapters_removed = false;
@@ -1346,7 +1191,7 @@ impl eframe::App for App {
                 self.prepare_chapter_editor();
             }
             if request_add_files {
-                if let Some(paths) = rfd::FileDialog::new().set_title("Adicionar arquivos ao projeto").pick_files() {
+                if let Some(paths) = rfd::FileDialog::new().set_title(crate::i18n::tr("Adicionar arquivos ao projeto")).pick_files() {
                     if let Some(tab) = self.tabs.get_mut(self.active) {
                         let mut errors = Vec::new();
                         for path in paths {
@@ -1382,29 +1227,29 @@ impl eframe::App for App {
         if self.load_preview { self.load_preview = false; self.start_player(frame, true); }
         egui::TopBottomPanel::bottom("edit_panel_v2").resizable(true).default_height((screen.height() * 0.48).min(edit_max)).min_height(100.0).max_height(edit_max).show(ctx, |ui| {
             egui::ScrollArea::vertical().id_salt("editing-panel-scroll").auto_shrink([false, false]).show(ui, |ui| {
-            ui.heading("Edição");
+            ui.heading(crate::i18n::tr("Edição"));
             if self.tabs.get(self.active).is_some_and(|tab| tab.chapters_selected) {
                 let chapter_before = self.tabs.get(self.active).and_then(|tab| tab.chapter_xml.clone());
                 let mut undo_chapters = false; let mut redo_chapters = false;
                 ui.horizontal_wrapped(|ui| {
                     let can_undo = self.tabs.get(self.active).is_some_and(|tab| matches!(tab.undo.last(), Some(UndoRemoval::ChapterEdit(_))));
                     let can_redo = self.tabs.get(self.active).is_some_and(|tab| !tab.chapter_redo.is_empty());
-                    if ui.add_enabled(can_undo, egui::Button::new("Desfazer")).on_hover_text("Ctrl+Z").clicked() { undo_chapters = true; }
-                    if ui.add_enabled(can_redo, egui::Button::new("Refazer")).on_hover_text("Ctrl+Shift+Z").clicked() { redo_chapters = true; }
+                    if ui.add_enabled(can_undo, egui::Button::new(crate::i18n::tr("Desfazer"))).on_hover_text("Ctrl+Z").clicked() { undo_chapters = true; }
+                    if ui.add_enabled(can_redo, egui::Button::new(crate::i18n::tr("Refazer"))).on_hover_text("Ctrl+Shift+Z").clicked() { redo_chapters = true; }
                 });
-                ui.label("Edite os capítulos; use Multiplexar ou exporte XML para guardar as alterações.");
+                ui.label(crate::i18n::tr("Edite os capítulos; use Multiplexar ou exporte XML para guardar as alterações."));
                 let mut import = false;
                 let mut export = false;
                 let mut export_mkv = false;
                 let mut export_simple = false;
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Importar capítulos").clicked() { import = true; }
-                    if ui.button("Exportar XML").clicked() { export = true; }
-                    if ui.button("Exportar TXT").on_hover_text("O formato simples guarda apenas os tempos iniciais e nomes; idiomas e outras propriedades não são incluídos.").clicked() { export_simple = true; }
-                    if ui.add_enabled(self.extraction_rx.is_none(), egui::Button::new("Criar MKV com capítulos")).on_hover_text("Cria uma cópia do MKV original aplicando apenas os capítulos; outras edições do projeto não são aplicadas.").clicked() { export_mkv = true; }
+                    if ui.button(crate::i18n::tr("Importar capítulos")).clicked() { import = true; }
+                    if ui.button(crate::i18n::tr("Exportar XML")).clicked() { export = true; }
+                    if ui.button(crate::i18n::tr("Exportar TXT")).on_hover_text(crate::i18n::tr("O formato simples guarda apenas os tempos iniciais e nomes; idiomas e outras propriedades não são incluídos.")).clicked() { export_simple = true; }
+                    if ui.add_enabled(self.extraction_rx.is_none(), egui::Button::new(crate::i18n::tr("Criar MKV com capítulos"))).on_hover_text(crate::i18n::tr("Cria uma cópia do MKV original aplicando apenas os capítulos; outras edições do projeto não são aplicadas.")).clicked() { export_mkv = true; }
                 });
                 if import {
-                    if let Some(path) = rfd::FileDialog::new().add_filter("Capítulos", &["xml", "txt", "cue"]).pick_file() {
+                    if let Some(path) = rfd::FileDialog::new().add_filter(crate::i18n::tr("Capítulos"), &["xml", "txt", "cue"]).pick_file() {
                         let result = (|| -> Result<String, String> {
                             if std::fs::metadata(&path).map_err(|e| e.to_string())?.len() > 4 * 1024 * 1024 { return Err("O XML de capítulos excede 4 MB.".into()); }
                             let xml = String::from_utf8(std::fs::read(&path).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
@@ -1417,7 +1262,7 @@ impl eframe::App for App {
                     if let Some(xml) = self.tabs.get(self.active).and_then(|tab| tab.chapter_xml.as_ref()) {
                         if let Err(e) = chapters::parse(xml).and_then(|root| chapters::validate_times(&root)) {
                             self.message = format!("Corrija os tempos antes de exportar: {e}");
-                        } else if let Some(chosen) = rfd::FileDialog::new().add_filter("Capítulos XML", &["xml"]).set_file_name("capitulos.xml").save_file() {
+                        } else if let Some(chosen) = rfd::FileDialog::new().add_filter(crate::i18n::tr("Capítulos XML"), &["xml"]).set_file_name("capitulos.xml").save_file() {
                             let mut path = chosen.clone();
                             if !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("xml")) { path.set_extension("xml"); }
                             let result = (|| -> Result<(), String> {
@@ -1437,7 +1282,7 @@ impl eframe::App for App {
                 if export_simple {
                     if let Some(xml) = self.tabs.get(self.active).and_then(|tab| tab.chapter_xml.as_ref()) {
                         match chapters::parse(xml).and_then(|root| chapters::export_simple(&root)) {
-                            Ok(contents) => if let Some(path) = rfd::FileDialog::new().set_title("Exportar capítulos simples (TXT)").add_filter("Capítulos simples", &["txt"]).set_file_name("capitulos.txt").save_file() {
+                            Ok(contents) => if let Some(path) = rfd::FileDialog::new().set_title(crate::i18n::tr("Exportar capítulos simples (TXT)")).add_filter(crate::i18n::tr("Capítulos simples"), &["txt"]).set_file_name("capitulos.txt").save_file() {
                                 let mut path = path; if path.extension().is_none() { path.set_extension("txt"); }
                                 let result = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).and_then(|mut f| f.write_all(contents.as_bytes()));
                                 self.message = match result { Ok(()) => format!("Capítulos exportados: {}", path.display()), Err(e) => format!("Não foi possível exportar (use um nome novo): {e}") };
@@ -1463,23 +1308,23 @@ impl eframe::App for App {
                 }
                 let mut shift_direction = 0i128;
                 ui.horizontal_wrapped(|ui| {
-                    ui.label("Deslocar todos os capítulos:");
-                    ui.add(egui::TextEdit::singleline(&mut self.chapter_shift_seconds).hint_text("segundos").desired_width(80.0));
-                    if ui.button("Antecipar").on_hover_text("Subtrair o tempo informado").clicked() { shift_direction = -1; }
-                    if ui.button("Atrasar").on_hover_text("Somar o tempo informado").clicked() { shift_direction = 1; }
+                    ui.label(crate::i18n::tr("Deslocar todos os capítulos:"));
+                    ui.add(egui::TextEdit::singleline(&mut self.chapter_shift_seconds).hint_text(crate::i18n::tr("segundos")).desired_width(80.0));
+                    if ui.button(crate::i18n::tr("Antecipar")).on_hover_text(crate::i18n::tr("Subtrair o tempo informado")).clicked() { shift_direction = -1; }
+                    if ui.button(crate::i18n::tr("Atrasar")).on_hover_text(crate::i18n::tr("Somar o tempo informado")).clicked() { shift_direction = 1; }
                 });
                 let mut remove_ends = false;
                 let mut sort_chapters = false;
                 let mut apply_language = false;
                 ui.horizontal_wrapped(|ui| {
-                    if ui.button("Remover todos os tempos finais").clicked() { remove_ends = true; }
-                    if ui.button("Ordenar por início").on_hover_text("Ordena capítulos e subcapítulos pelo tempo inicial, dentro de cada nível.").clicked() { sort_chapters = true; }
-                    ui.label("Idioma de todos:");
+                    if ui.button(crate::i18n::tr("Remover todos os tempos finais")).clicked() { remove_ends = true; }
+                    if ui.button(crate::i18n::tr("Ordenar por início")).on_hover_text(crate::i18n::tr("Ordena capítulos e subcapítulos pelo tempo inicial, dentro de cada nível.")).clicked() { sort_chapters = true; }
+                    ui.label(crate::i18n::tr("Idioma de todos:"));
                     let selected_code = if self.chapter_language.is_empty() { "und".to_owned() } else { self.chapter_language.clone() };
-                    let selected_label = languages::REGIONAL.iter().find(|(_, code, _)| *code == selected_code).map(|(label, _, _)| (*label).to_owned())
+                    let selected_label = languages::REGIONAL.iter().find(|(_, code, _)| *code == selected_code).map(|(_, code, _)| languages::regional_label(code))
                         .or_else(|| languages::all().iter().find(|l| l.iso3 == selected_code).map(|l| l.label())).unwrap_or_else(|| "Selecione um idioma".into());
-                    if dropdown_button(ui, &truncate_text(&selected_label, 34), true).on_hover_text("Escolher idioma").clicked() { self.track_language_target = None; self.header_language_target = None; self.show_language_picker = true; }
-                    if ui.button("Aplicar idioma").clicked() { apply_language = true; }
+                    if dropdown_button(ui, &truncate_text(&selected_label, 34), true).on_hover_text(crate::i18n::tr("Escolher idioma")).clicked() { self.track_language_target = None; self.header_language_target = None; self.show_language_picker = true; }
+                    if ui.button(crate::i18n::tr("Aplicar idioma")).clicked() { apply_language = true; }
                 });
                 let preview_seconds = self.playing_file.as_ref().map(|_| self.seek_position);
                 let chapter_tab_path = self.tabs.get(self.active).map(|tab| tab.path.clone());
@@ -1506,15 +1351,15 @@ impl eframe::App for App {
                                     _ => self.message = "Informe uma quantidade válida de segundos, igual ou maior que zero.".into(),
                                 }
                             }
-                            if let Err(error) = chapters::validate_times(&root) { ui.colored_label(ui.visuals().error_fg_color, error); }
-                            for warning in chapters::structure_warnings(&root) { ui.colored_label(egui::Color32::from_rgb(220, 169, 72), format!("Aviso: {warning}")); }
-                            if ui.push_id((self.active, &chapter_tab_path), |ui| chapters::edit(ui, &mut root, preview_seconds, (self.status.duration > 0.0).then_some(self.status.duration), if self.chapter_language.is_empty() { "und" } else { &self.chapter_language })).inner {
+                            if let Err(error) = chapters::validate_times(&root) { ui.colored_label(ui.visuals().error_fg_color, i18n::message(&error)); }
+                            for warning in chapters::structure_warnings(&root) { ui.colored_label(egui::Color32::from_rgb(220, 169, 72), format!("{}: {}", i18n::tr("Aviso"), i18n::message(&warning))); }
+                            if ui.push_id((self.active, &chapter_tab_path), |ui| ui::chapters::edit(ui, &mut root, preview_seconds, (self.status.duration > 0.0).then_some(self.status.duration), if self.chapter_language.is_empty() { "und" } else { &self.chapter_language })).inner {
                                 match chapters::serialize(&root) { Ok(updated) => *xml = updated, Err(e) => self.message = format!("Falha ao atualizar capítulos: {e}") }
                             }
                         },
-                        Err(e) => { ui.colored_label(ui.visuals().error_fg_color, e); }
+                        Err(e) => { ui.colored_label(ui.visuals().error_fg_color, i18n::message(&e)); }
                     }
-                } else { ui.label("Selecione os capítulos novamente para tentar carregá-los."); }
+                } else { ui.label(crate::i18n::tr("Selecione os capítulos novamente para tentar carregá-los.")); }
                 if let Some(tab) = self.tabs.get_mut(self.active) {
                     if let Some(before) = chapter_before {
                         if tab.chapter_xml.as_ref().is_some_and(|after| after != &before) {
@@ -1533,195 +1378,73 @@ impl eframe::App for App {
             } else if let Some(tab) = self.tabs.get_mut(self.active) {
                 if let Some(index) = tab.tracks.iter().position(|track| track.selected && track.edit.include) {
                     let track = &mut tab.tracks[index];
-                    ui.label(format!("Propriedades: {} · {}", track.kind, track.codec));
-                    ui.horizontal(|ui| { ui.label("Nome:"); ui.add(egui::TextEdit::singleline(&mut track.edit.name).desired_width(220.0)); });
+                    ui.label(i18n::format("Propriedades: {} · {}", &[&track.kind, &track.codec]));
+                    ui.horizontal(|ui| { ui.label(crate::i18n::tr("Nome:")); ui.add(egui::TextEdit::singleline(&mut track.edit.name).desired_width(220.0)); });
                     let language = &track.edit.language;
-                    let label = languages::REGIONAL.iter().find(|(_, code, _)| *code == language).map(|(label, _, _)| (*label).to_owned())
+                    let label = languages::REGIONAL.iter().find(|(_, code, _)| *code == language).map(|(_, code, _)| languages::regional_label(code))
                         .or_else(|| languages::all().iter().find(|item| item.iso3 == language || item.ietf() == language).map(|item| item.label())).unwrap_or_else(|| language.clone());
                     ui.horizontal(|ui| {
-                        ui.label("Idioma:");
+                        ui.label(crate::i18n::tr("Idioma:"));
                         if dropdown_button(ui, &truncate_text(&label, 32), true).on_hover_text(&label).clicked() {
                             self.track_language_target = Some((self.active, track.edit.source.clone(), track.id));
                             self.header_language_target = None; self.chapter_language_search.clear(); self.show_language_picker = true;
                         }
                     });
                     ui.horizontal_wrapped(|ui| {
-                        ui.checkbox(&mut track.edit.default_track, "Faixa padrão");
-                        ui.checkbox(&mut track.edit.forced_track, "Forçada").on_hover_text("Sinaliza que a faixa contém conteúdo que deve ser exibido conforme as preferências do player.");
+                        ui.checkbox(&mut track.edit.default_track, crate::i18n::tr("Faixa padrão"));
+                        ui.checkbox(&mut track.edit.forced_track, crate::i18n::tr("Forçada")).on_hover_text(crate::i18n::tr("Sinaliza que a faixa contém conteúdo que deve ser exibido conforme as preferências do player."));
                     });
                     ui.separator();
-                    ui.label("Sincronização");
-                    ui.small("Os ajustes são aplicados ao multiplexar; a prévia não muda.");
+                    ui.label(crate::i18n::tr("Sincronização"));
+                    ui.small(i18n::tr("Os ajustes são aplicados ao multiplexar; a prévia não muda."));
                     ui.horizontal_wrapped(|ui| {
-                        ui.label("Atraso:");
+                        ui.label(crate::i18n::tr("Atraso:"));
                         ui.add(egui::DragValue::new(&mut track.edit.options.delay_ms).range(-86_400_000..=86_400_000).speed(10).suffix(" ms"))
-                            .on_hover_text("Valores positivos atrasam; negativos antecipam. A prévia não aplica esse ajuste.");
+                            .on_hover_text(crate::i18n::tr("Valores positivos atrasam; negativos antecipam. A prévia não aplica esse ajuste."));
                     });
                     ui.horizontal_wrapped(|ui| {
-                        ui.label("Ajuste de duração:");
+                        ui.label(crate::i18n::tr("Ajuste de duração:"));
                         ui.add(egui::DragValue::new(&mut track.edit.options.stretch_num).range(1..=1_000_000)); ui.label("/");
                         ui.add(egui::DragValue::new(&mut track.edit.options.stretch_den).range(1..=1_000_000));
                     });
-                    ui.label("Sinalizadores adicionais");
+                    ui.label(crate::i18n::tr("Sinalizadores adicionais"));
                     ui.push_id((track.edit.source.clone(), track.id), |ui| {
-                        track_flag_picker(ui, "Acessibilidade auditiva:", &mut track.edit.options.hearing_impaired);
-                        track_flag_picker(ui, "Acessibilidade visual:", &mut track.edit.options.visual_impaired);
-                        track_flag_picker(ui, "Descrição textual:", &mut track.edit.options.text_descriptions);
-                        track_flag_picker(ui, "Idioma original:", &mut track.edit.options.original);
-                        track_flag_picker(ui, "Comentários:", &mut track.edit.options.commentary);
+                        track_flag_picker(ui, crate::i18n::tr("Acessibilidade auditiva:"), &mut track.edit.options.hearing_impaired);
+                        track_flag_picker(ui, crate::i18n::tr("Acessibilidade visual:"), &mut track.edit.options.visual_impaired);
+                        track_flag_picker(ui, crate::i18n::tr("Descrição textual:"), &mut track.edit.options.text_descriptions);
+                        track_flag_picker(ui, crate::i18n::tr("Idioma original:"), &mut track.edit.options.original);
+                        track_flag_picker(ui, crate::i18n::tr("Comentários:"), &mut track.edit.options.commentary);
                     });
                     let mut direction = 0;
                     ui.horizontal(|ui| {
-                        if ui.button("Subir faixa").clicked() { direction = -1; }
-                        if ui.button("Descer faixa").clicked() { direction = 1; }
+                        if ui.button(crate::i18n::tr("Subir faixa")).clicked() { direction = -1; }
+                        if ui.button(crate::i18n::tr("Descer faixa")).clicked() { direction = 1; }
                     });
                     if direction != 0 { tab.move_track(index, direction); }
                 }
             }
-            if !self.message.is_empty() { ui.label(truncate_text(&self.message, 160)).on_hover_text(&self.message); }
+            if !self.message.is_empty() { let message = i18n::message(&self.message); ui.label(truncate_text(&message, 160)).on_hover_text(message); }
             });
         });
-        let preview_editions = if let Some(xml) = self.tabs.get(self.active).and_then(|tab| tab.chapter_xml.as_ref()) {
-            if !self.edition_list_cache.as_ref().is_some_and(|(cached, _)| cached == xml) {
-                let editions = chapters::parse(xml).ok().map(|root| chapters::preview_editions(&root)).unwrap_or_default();
-                self.edition_list_cache = Some((xml.clone(), editions));
-            }
-            self.edition_list_cache.as_ref().map(|(_, editions)| editions.clone()).unwrap_or_default()
-        } else { Vec::new() };
-        if let Some(tab) = self.tabs.get_mut(self.active) {
-            if tab.preview_edition_count != preview_editions.len() || tab.preview_edition.is_some_and(|index| !preview_editions.iter().any(|(i, _)| *i == index)) { tab.preview_edition = None; }
-            tab.preview_edition_count = preview_editions.len();
-        }
-        let edited_chapters = self.edited_chapter_preview();
-        let source_edition_match = if let Some(tab) = self.tabs.get(self.active).filter(|tab| !tab.chapters_removed) {
-            match (&tab.source_chapter_xml, &tab.chapter_xml) {
-                (Some(source), Some(edited)) => {
-                    if !self.edition_mapping_cache.as_ref().is_some_and(|(a, b, selected, _)| a == source && b == edited && *selected == tab.preview_edition) {
-                        self.edition_mapping_cache = Some((source.clone(), edited.clone(), tab.preview_edition, tab.source_preview_edition()));
-                    }
-                    self.edition_mapping_cache.as_ref().and_then(|(_, _, _, result)| *result)
-                },
-                _ => None,
-            }
-        } else { None };
-        egui::CentralPanel::default().show(ctx, |ui| {
-            ui.horizontal(|ui| {
-                ui.heading("Prévia");
-                if preview_editions.len() > 1 {
-                    if let Some(tab) = self.tabs.get_mut(self.active) {
-                        let label = tab.preview_edition.and_then(|selected| preview_editions.iter().find(|(index, _)| *index == selected).map(|(_, label)| label.as_str())).unwrap_or("Padrão");
-                        ui.label("Edição:");
-                        egui::ComboBox::from_id_salt(("preview-edition", self.active)).width(130.0).selected_text(truncate_text(label, 25)).show_ui(ui, |ui| {
-                            ui.selectable_value(&mut tab.preview_edition, None, "Padrão");
-                            for (index, name) in &preview_editions { ui.selectable_value(&mut tab.preview_edition, Some(*index), truncate_text(name, 35)); }
-                        }).response.on_hover_text("Quando a edição existe sem alterações no arquivo, o player também troca de edição e reinicia a reprodução.");
-                        let synchronized = self.playing_file.as_ref() == Some(&tab.path) && edition_is_synchronized(source_edition_match, self.status.current_edition);
-                        if !synchronized { ui.weak("Só marcadores").on_hover_text("O player ainda não confirmou esta edição; edições alteradas são mostradas apenas nos marcadores."); }
-                    }
-                }
-            });
-            if self.tabs.get(self.active).is_some_and(|tab| self.playing_file.as_ref() == Some(&tab.path)) {
-                if let Some(target) = sync_edition_transition(&mut self.previous_sync_target, source_edition_match, self.playback_edition) {
-                    let result = self.player.as_ref().ok_or_else(|| "Player indisponível.".to_owned()).and_then(|player| player.command(&["set", "edition", &target.to_string()]));
-                    match result {
-                        Ok(()) => { self.playback_edition = Some(target); self.status.position = 0.0; self.seek_position = 0.0; self.status_stamp = Some(std::time::Instant::now()); self.pending_seek = None; self.paused_freeze = None; },
-                        Err(error) => { self.playback_edition = None; self.message = format!("Não foi possível trocar a edição no player: {error}"); }
-                    }
-                }
-            }
-            let available = ui.available_size();
-            let height = (available.y - 58.0).max(60.0);
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(available.x.max(1.0), height), egui::Sense::hover());
-            ui.painter().rect_filled(rect, 0.0, egui::Color32::BLACK);
-            if self.playing_file.is_some() {
-                if let Some(player) = self.player.as_mut() { player.paint(frame, ui, rect); }
-                ctx.request_repaint_after(Duration::from_millis(if self.status.paused { 100 } else { 16 }));
-            }
-            let duration = self.status.duration;
-            if !self.dragging { self.seek_position = estimated_position(self.status.position, duration, self.status.paused, self.status_stamp.map_or(Duration::ZERO, |stamp| stamp.elapsed())); }
-            ui.horizontal(|ui| {
-                ui.add_sized([82.0, 18.0], egui::Label::new(time_label(self.seek_position)));
-                let width = (ui.available_width() - 88.0).max(20.0);
-                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 20.0), if duration > 0.0 { egui::Sense::click_and_drag() } else { egui::Sense::hover() });
-                let radius = 8.0;
-                let left = rect.left() + radius;
-                let right = rect.right() - radius;
-                if duration > 0.0 && (response.dragged() || response.drag_started() || response.clicked()) {
-                    if let Some(pointer) = response.interact_pointer_pos() {
-                        self.seek_position = (((pointer.x - left) / (right - left)).clamp(0.0, 1.0) as f64) * duration;
-                    }
-                }
-                let progress = if duration > 0.0 { (self.seek_position / duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
-                let current_x = egui::lerp(left..=right, progress);
-                ui.painter().line_segment([egui::pos2(left, rect.center().y), egui::pos2(right, rect.center().y)], egui::Stroke::new(6.0_f32, ui.visuals().widgets.inactive.bg_fill));
-                if progress > 0.0 { ui.painter().line_segment([egui::pos2(left, rect.center().y), egui::pos2(current_x, rect.center().y)], egui::Stroke::new(6.0_f32, ui.visuals().selection.bg_fill)); }
-                if duration > 0.0 {
-                    let timestamps: Vec<f64> = match &edited_chapters {
-                        Some(Ok(chapters)) => chapters.iter().map(|chapter| chapter.start).collect(),
-                        Some(Err(_)) => Vec::new(),
-                        None => self.status.chapters.iter().map(|(time, _)| *time).collect(),
-                    };
-                    for time in timestamps {
-                        if time >= 0.0 && time <= duration {
-                            let x = egui::lerp(left..=right, (time / duration) as f32);
-                            ui.painter().line_segment([egui::pos2(x, rect.center().y - 5.0), egui::pos2(x, rect.center().y + 5.0)], egui::Stroke::new(1.0_f32, egui::Color32::WHITE));
-                        }
-                    }
-                }
-                ui.painter().circle_filled(egui::pos2(current_x, rect.center().y), radius, egui::Color32::WHITE);
-                self.dragging = response.dragged();
-                if response.drag_stopped() || response.clicked() {
-                    self.paused_freeze = if self.status.paused { Some(self.seek_position) } else { None };
-                    self.pending_seek = Some((self.seek_position, std::time::Instant::now()));
-                    self.status.position = self.seek_position;
-                    self.status_stamp = Some(std::time::Instant::now());
-                    self.player_command(serde_json::json!(["seek", self.seek_position, "absolute+exact"]));
-                }
-                ui.add_sized([82.0, 18.0], egui::Label::new(time_label(duration)));
-            });
-            ui.add_space(4.0);
-            ui.horizontal_wrapped(|ui| {
-                let enabled = self.playing_file.is_some();
-                let image = |name: &'static str, bytes: &'static [u8]| egui::Image::from_bytes(name, bytes).fit_to_exact_size(egui::vec2(17.0, 17.0));
-                if ui.add_enabled(enabled, egui::Button::image(image("bytes://chevrons-left.svg", include_bytes!("../assets/lucide/chevrons-left.svg")))).on_hover_text("Voltar 1 minuto e 30 segundos").clicked() { self.paused_freeze = None; self.player_command(serde_json::json!(["seek", -90, "relative+exact"])); }
-                if ui.add_enabled(enabled, egui::Button::image(image("bytes://rewind.svg", include_bytes!("../assets/lucide/rewind.svg")))).on_hover_text("Voltar 5 segundos").clicked() { self.paused_freeze = None; self.player_command(serde_json::json!(["seek", -5, "relative+exact"])); }
-                if ui.add_enabled(enabled, egui::Button::image(image("bytes://skip-back.svg", include_bytes!("../assets/lucide/skip-back.svg")))).on_hover_text("Voltar um quadro").clicked() { self.paused_freeze = None; self.player_command(serde_json::json!(["frame-back-step"])); }
-                let paused = !enabled || self.status.paused;
-                let icon = if paused { image("bytes://play.svg", include_bytes!("../assets/lucide/play.svg")) } else { image("bytes://pause.svg", include_bytes!("../assets/lucide/pause.svg")) };
-                if ui.add_enabled(self.tabs.get(self.active).is_some_and(|tab| !tab.path.as_os_str().is_empty()), egui::Button::image(icon)).on_hover_text(if paused { "Reproduzir" } else { "Pausar" }).clicked() {
-                    if enabled { let target = !paused; self.pause_pending = Some((target, std::time::Instant::now())); self.paused_freeze = if target { Some(self.seek_position) } else { None }; self.player_command(serde_json::json!(["set_property", "pause", target])); self.status.position = self.seek_position; self.status_stamp = Some(std::time::Instant::now()); self.status.paused = target; } else { self.start_player(frame, false); }
-                }
-                if ui.add_enabled(enabled, egui::Button::image(image("bytes://square.svg", include_bytes!("../assets/lucide/square.svg")))).on_hover_text("Parar").clicked() { self.stop_player(); }
-                if ui.add_enabled(enabled, egui::Button::image(image("bytes://skip-forward.svg", include_bytes!("../assets/lucide/skip-forward.svg")))).on_hover_text("Avançar um quadro").clicked() { self.paused_freeze = None; self.player_command(serde_json::json!(["frame-step"])); }
-                if ui.add_enabled(enabled, egui::Button::image(image("bytes://fast-forward.svg", include_bytes!("../assets/lucide/fast-forward.svg")))).on_hover_text("Avançar 5 segundos").clicked() { self.paused_freeze = None; self.player_command(serde_json::json!(["seek", 5, "relative+exact"])); }
-                if ui.add_enabled(enabled, egui::Button::image(image("bytes://chevrons-right.svg", include_bytes!("../assets/lucide/chevrons-right.svg")))).on_hover_text("Avançar 1 minuto e 30 segundos").clicked() { self.paused_freeze = None; self.player_command(serde_json::json!(["seek", 90, "relative+exact"])); }
-                let chapter = match &edited_chapters {
-                    Some(Ok(chapters)) => chapters::preview_name(chapters, self.seek_position),
-                    Some(Err(_)) => None,
-                    None => self.status.chapter_index.and_then(|i| self.status.chapters.get(i)).map(|(_, title)| title.as_str()).filter(|s| !s.is_empty()),
-                }.unwrap_or("—");
-                let response = ui.label(format!("Capítulo: {}", chapter));
-                if let Some(Err(error)) = &edited_chapters { response.on_hover_text(error); ui.weak("Capítulos indisponíveis").on_hover_text(error); }
-            });
-        });
+        self.show_player(ctx, frame);
         if self.show_header_editor && self.pending_close.is_none() {
             let mut open = true; let mut export_header = false; let mut discard_header = false;
             if let Some(editor) = &mut self.header_editor {
-                egui::Window::new("Editar cabeçalho").id(egui::Id::new("header-editor-window"))
+                egui::Window::new(crate::i18n::tr("Editar cabeçalho")).id(egui::Id::new("header-editor-window"))
                     .default_size([720.0, 520.0]).min_size([420.0, 300.0]).collapsible(false).open(&mut open).show(ctx, |ui| {
                         let source = editor.source.display().to_string();
                         ui.label(truncate_text(&source, 80)).on_hover_text(source);
-                        ui.small("As alterações afetam somente o cabeçalho da cópia criada; as outras edições da aba não são incluídas.");
+                        ui.small(i18n::tr("As alterações afetam somente o cabeçalho da cópia criada; as outras edições da aba não são incluídas."));
                         ui.separator();
-                        ui.horizontal_wrapped(|ui| { ui.label("Título do arquivo:"); ui.add(egui::TextEdit::singleline(&mut editor.title).desired_width(340.0)); });
+                        ui.horizontal_wrapped(|ui| { ui.label(crate::i18n::tr("Título do arquivo:")); ui.add(egui::TextEdit::singleline(&mut editor.title).desired_width(340.0)); });
                         ui.add_space(5.0);
                         ui.horizontal_top(|ui| {
                             ui.vertical(|ui| {
                                 ui.set_width((ui.available_width() * 0.29).clamp(115.0, 220.0));
-                                ui.strong("Faixas");
+                                ui.strong(i18n::tr("Faixas"));
                                 egui::ScrollArea::vertical().id_salt("header-tracks").max_height(300.0).show(ui, |ui| {
                                     for (index, track) in editor.tracks.iter().enumerate() {
-                                        let kind = match track.kind.as_str() { "video" => "Vídeo", "audio" => "Áudio", "subtitles" => "Legenda", _ => "Faixa" };
+                                        let kind = i18n::tr(match track.kind.as_str() { "video" => "Vídeo", "audio" => "Áudio", "subtitles" => "Legenda", _ => "Faixa" });
                                         let name = if track.name.is_empty() { track.codec.as_str() } else { &track.name };
                                         if ui.selectable_label(editor.selected == index, truncate_text(&format!("{} · {}", kind, name), 25)).on_hover_text(format!("{} · {}", kind, name)).clicked() { editor.selected = index; }
                                     }
@@ -1732,32 +1455,32 @@ impl eframe::App for App {
                                 ui.vertical(|ui| {
                                     if let Some(track) = editor.tracks.get_mut(editor.selected) {
                                         ui.strong(format!("{} · {}", track.kind, track.codec));
-                                        ui.horizontal_wrapped(|ui| { ui.label("Nome:"); ui.add(egui::TextEdit::singleline(&mut track.name).desired_width(220.0)); });
+                                        ui.horizontal_wrapped(|ui| { ui.label(crate::i18n::tr("Nome:")); ui.add(egui::TextEdit::singleline(&mut track.name).desired_width(220.0)); });
                                         ui.horizontal_wrapped(|ui| {
-                                            ui.label("Idioma:");
+                                            ui.label(crate::i18n::tr("Idioma:"));
                                             ui.add(egui::TextEdit::singleline(&mut track.language).desired_width(90.0));
-                                            if ui.button("Escolher…").clicked() {
+                                            if ui.button(crate::i18n::tr("Escolher…")).clicked() {
                                                 self.header_language_target = Some((editor.source.clone(), editor.selected));
                                                 self.track_language_target = None; self.chapter_language_search.clear(); self.show_language_picker = true;
                                             }
                                         });
-                                        ui.horizontal_wrapped(|ui| { ui.checkbox(&mut track.enabled, "Ativada"); ui.checkbox(&mut track.default_track, "Padrão"); ui.checkbox(&mut track.forced, "Forçada"); });
-                                        ui.separator(); ui.label("Sinalizadores adicionais:");
+                                        ui.horizontal_wrapped(|ui| { ui.checkbox(&mut track.enabled, crate::i18n::tr("Ativada")); ui.checkbox(&mut track.default_track, crate::i18n::tr("Padrão")); ui.checkbox(&mut track.forced, crate::i18n::tr("Forçada")); });
+                                        ui.separator(); ui.label(crate::i18n::tr("Sinalizadores adicionais:"));
                                         ui.push_id(("header-flags", editor.selected), |ui| {
-                                            header_flag_picker(ui, "Acessibilidade auditiva:", &mut track.hearing);
-                                            header_flag_picker(ui, "Acessibilidade visual:", &mut track.visual);
-                                            header_flag_picker(ui, "Descrição textual:", &mut track.description);
-                                            header_flag_picker(ui, "Idioma original:", &mut track.original);
-                                            header_flag_picker(ui, "Comentários:", &mut track.commentary);
+                                            header_flag_picker(ui, crate::i18n::tr("Acessibilidade auditiva:"), &mut track.hearing);
+                                            header_flag_picker(ui, crate::i18n::tr("Acessibilidade visual:"), &mut track.visual);
+                                            header_flag_picker(ui, crate::i18n::tr("Descrição textual:"), &mut track.description);
+                                            header_flag_picker(ui, crate::i18n::tr("Idioma original:"), &mut track.original);
+                                            header_flag_picker(ui, crate::i18n::tr("Comentários:"), &mut track.commentary);
                                         });
-                                    } else { ui.label("Este arquivo não contém faixas editáveis."); }
+                                    } else { ui.label(crate::i18n::tr("Este arquivo não contém faixas editáveis.")); }
                                 });
                             });
                         });
                         ui.separator();
                         ui.horizontal_wrapped(|ui| {
-                            if ui.add_enabled(editor.changed() && self.extraction_rx.is_none(), egui::Button::new("Criar cópia com cabeçalho editado…")).clicked() { export_header = true; }
-                            if ui.add_enabled(editor.changed(), egui::Button::new("Descartar alterações")).clicked() { discard_header = true; }
+                            if ui.add_enabled(editor.changed() && self.extraction_rx.is_none(), egui::Button::new(crate::i18n::tr("Criar cópia com cabeçalho editado…"))).clicked() { export_header = true; }
+                            if ui.add_enabled(editor.changed(), egui::Button::new(crate::i18n::tr("Descartar alterações"))).clicked() { discard_header = true; }
                         });
                     });
             }
@@ -1767,7 +1490,7 @@ impl eframe::App for App {
             if export_header {
                 if let Some(editor) = &self.header_editor {
                     let suggested = editor.source.file_stem().and_then(|name| name.to_str()).map(|name| format!("{name} - cabeçalho.mkv")).unwrap_or_else(|| "cabeçalho-editado.mkv".into());
-                    let mut dialog = rfd::FileDialog::new().set_title("Criar cópia com cabeçalho editado").add_filter("Matroska", &["mkv"]).set_file_name(suggested);
+                    let mut dialog = rfd::FileDialog::new().set_title(crate::i18n::tr("Criar cópia com cabeçalho editado")).add_filter("Matroska", &["mkv"]).set_file_name(suggested);
                     if let Some(folder) = editor.source.parent().filter(|p| p.is_dir()) { dialog = dialog.set_directory(folder); }
                     if let Some(mut destination) = dialog.save_file() {
                         if destination.extension().is_none() { destination.set_extension("mkv"); }
@@ -1780,13 +1503,13 @@ impl eframe::App for App {
         }
         if self.show_mux_options && self.pending_close.is_none() {
             let mut open = true;
-            egui::Window::new("Opções de saída").id(egui::Id::new("mux-output-options"))
+            egui::Window::new(crate::i18n::tr("Opções de saída")).id(egui::Id::new("mux-output-options"))
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO).default_width(410.0)
                 .collapsible(false).open(&mut open).show(ctx, |ui| {
-                    ui.label("Dividir o arquivo:");
+                    ui.label(crate::i18n::tr("Dividir o arquivo:"));
                     let labels = ["Não dividir", "Por duração", "Por tamanho", "Por horários", "Por capítulos"];
-                    egui::ComboBox::from_id_salt("mux-split-mode").selected_text(labels[self.mux_split_mode.min(4)]).show_ui(ui, |ui| {
-                        for (index, label) in labels.iter().enumerate() { if ui.selectable_value(&mut self.mux_split_mode, index, *label).changed() { self.mux_split_value.clear(); } }
+                    egui::ComboBox::from_id_salt("mux-split-mode").selected_text(i18n::tr(labels[self.mux_split_mode.min(4)])).show_ui(ui, |ui| {
+                        for (index, label) in labels.iter().enumerate() { if ui.selectable_value(&mut self.mux_split_mode, index, i18n::tr(label)).changed() { self.mux_split_value.clear(); } }
                     });
                     if self.mux_split_mode != 0 {
                         let (label, hint) = match self.mux_split_mode {
@@ -1795,14 +1518,14 @@ impl eframe::App for App {
                             3 => ("Horários de corte:", "ex.: 00:10:00, 00:20:00"),
                             _ => ("Capítulos:", "todos ou 2, 4, 6"),
                         };
-                        ui.add_space(8.0); ui.label(label);
-                        ui.add(egui::TextEdit::singleline(&mut self.mux_split_value).hint_text(hint).desired_width(f32::INFINITY));
+                        ui.add_space(8.0); ui.label(i18n::tr(label));
+                        ui.add(egui::TextEdit::singleline(&mut self.mux_split_value).hint_text(i18n::tr(hint)).desired_width(f32::INFINITY));
                         let mode = match self.mux_split_mode { 1 => multiplex::SplitMode::Duration, 2 => multiplex::SplitMode::Size, 3 => multiplex::SplitMode::Timestamps, _ => multiplex::SplitMode::Chapters };
                         if !self.mux_split_value.trim().is_empty() {
-                            if let Err(error) = multiplex::split_argument(&multiplex::Split { mode, value: self.mux_split_value.clone() }) { ui.colored_label(ui.visuals().error_fg_color, error); }
+                            if let Err(error) = multiplex::split_argument(&multiplex::Split { mode, value: self.mux_split_value.clone() }) { ui.colored_label(ui.visuals().error_fg_color, i18n::message(&error)); }
                         }
-                        ui.small("As partes serão criadas em uma nova pasta ao lado do destino escolhido.");
-                        ui.small("Os cortes podem ocorrer no quadro-chave mais próximo.");
+                        ui.small(i18n::tr("As partes serão criadas em uma nova pasta ao lado do destino escolhido."));
+                        ui.small(i18n::tr("Os cortes podem ocorrer no quadro-chave mais próximo."));
                     }
                 });
             self.show_mux_options = open;
@@ -1810,21 +1533,24 @@ impl eframe::App for App {
         if self.show_language_picker && self.pending_close.is_none() {
             let mut open = true;
             let mut chosen = None;
-            egui::Window::new("Selecionar idioma")
+            egui::Window::new(crate::i18n::tr("Selecionar idioma"))
                 .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
                 .default_size([560.0, 500.0]).min_size([300.0, 220.0])
                 .collapsible(false).open(&mut open).show(ctx, |ui| {
                     ui.add(egui::TextEdit::singleline(&mut self.chapter_language_search)
-                        .hint_text("Pesquisar idioma ou código").desired_width(f32::INFINITY));
+                        .hint_text(crate::i18n::tr("Pesquisar idioma ou código")).desired_width(f32::INFINITY));
                     if self.language_query_cache.as_deref() != Some(self.chapter_language_search.as_str()) {
                         let query = &self.chapter_language_search;
                         let mut matches: Vec<(String, String)> = languages::all().iter().filter(|l| l.matches(query)).map(|l| (l.label(), l.iso3.to_owned())).collect();
-                        matches.extend(languages::REGIONAL.iter().filter(|(label, code, aliases)| languages::regional_matches(label, code, aliases, query)).map(|(label, code, _)| ((*label).to_owned(), (*code).to_owned())));
+                        matches.extend(languages::REGIONAL.iter().filter_map(|(label, code, aliases)| {
+                            let translated = languages::regional_label(code);
+                            (languages::regional_matches(label, code, aliases, query) || languages::regional_matches(&translated, code, aliases, query)).then(|| (translated, (*code).to_owned()))
+                        }));
                         matches.sort_by_cached_key(|(label, _)| label.to_lowercase());
                         self.language_matches = matches;
                         self.language_query_cache = Some(query.clone());
                     }
-                    if self.language_matches.is_empty() { ui.label("Nenhum idioma encontrado."); }
+                    if self.language_matches.is_empty() { ui.label(crate::i18n::tr("Nenhum idioma encontrado.")); }
                     ui.add_space(6.0);
                     let height = ui.available_height().max(80.0);
                     egui::ScrollArea::vertical().auto_shrink([false, false]).max_height(height).id_salt("chapter-language-list")
@@ -1853,11 +1579,11 @@ impl eframe::App for App {
         if self.header_confirm_exit {
             let mut discard = false; let mut cancel = false;
             egui::Modal::new(egui::Id::new("header-unsaved-confirmation")).show(ctx, |ui| {
-                ui.heading("Alterações no cabeçalho");
-                ui.label("Há alterações no editor de cabeçalho que ainda não foram aplicadas a uma cópia.");
+                ui.heading(crate::i18n::tr("Alterações no cabeçalho"));
+                ui.label(crate::i18n::tr("Há alterações no editor de cabeçalho que ainda não foram aplicadas a uma cópia."));
                 ui.horizontal(|ui| {
-                    if ui.button("Descartar e sair").clicked() { discard = true; }
-                    if ui.button("Cancelar").clicked() { cancel = true; }
+                    if ui.button(crate::i18n::tr("Descartar e sair")).clicked() { discard = true; }
+                    if ui.button(crate::i18n::tr("Cancelar")).clicked() { cancel = true; }
                 });
             });
             if ctx.input(|input| input.key_pressed(egui::Key::Escape)) { cancel = true; }
@@ -1871,19 +1597,19 @@ impl eframe::App for App {
             };
             if let Some(index) = target {
                 let tab = &self.tabs[index];
-                let name = tab.project_path.as_ref().and_then(|p| p.file_name()).or_else(|| tab.path.file_name()).unwrap_or(std::ffi::OsStr::new("Sem título")).to_string_lossy().into_owned();
+                let name = tab.project_path.as_ref().and_then(|p| p.file_name()).or_else(|| tab.path.file_name()).unwrap_or(std::ffi::OsStr::new(i18n::tr("Sem título"))).to_string_lossy().into_owned();
                 let mut decision = 0;
                 egui::Modal::new(egui::Id::new("unsaved-changes-dialog")).show(ctx, |ui| {
                     ui.set_min_width(480.0);
-                    ui.heading("Alterações não salvas");
+                    ui.heading(crate::i18n::tr("Alterações não salvas"));
                     ui.add_space(8.0);
-                    ui.label(format!("Descartar as alterações de “{}”?", truncate_text(&name, 60))).on_hover_text(&name);
-                    ui.label("Multiplexe ou exporte os capítulos antes de fechar para manter as alterações.");
-                    if self.message.starts_with("Não foi possível salvar") { ui.colored_label(ui.visuals().error_fg_color, &self.message); }
+                    ui.label(i18n::format("Descartar as alterações de “{}”?", &[&truncate_text(&name, 60)])).on_hover_text(&name);
+                    ui.label(crate::i18n::tr("Multiplexe ou exporte os capítulos antes de fechar para manter as alterações."));
+                    if self.message.starts_with("Não foi possível salvar") { ui.colored_label(ui.visuals().error_fg_color, i18n::message(&self.message)); }
                     ui.add_space(12.0);
                     ui.horizontal(|ui| {
-                        if ui.button("Descartar alterações").clicked() { decision = 2; }
-                        if ui.button("Cancelar").clicked() { decision = 3; }
+                        if ui.button(crate::i18n::tr("Descartar alterações")).clicked() { decision = 2; }
+                        if ui.button(crate::i18n::tr("Cancelar")).clicked() { decision = 3; }
                     });
                 });
                 if ctx.input(|input| input.key_pressed(egui::Key::Escape)) { decision = 3; }
@@ -1904,41 +1630,41 @@ impl eframe::App for App {
                 let mut choice = 0;
                 egui::Modal::new(egui::Id::new("update-offer")).show(ctx, |ui| {
                     ui.set_min_width(400.0);
-                    ui.heading("Atualização disponível");
-                    ui.label(format!("A versão {} está disponível. Baixar e instalar agora?", release.version));
-                    ui.horizontal(|ui| { if ui.button("Atualizar").clicked() { choice = 1; } if ui.button("Depois").clicked() { choice = 2; } });
+                    ui.heading(crate::i18n::tr("Atualização disponível"));
+                    ui.label(i18n::format("A versão {} está disponível. Baixar e instalar agora?", &[&release.version]));
+                    ui.horizontal(|ui| { if ui.button(crate::i18n::tr("Atualizar")).clicked() { choice = 1; } if ui.button(crate::i18n::tr("Depois")).clicked() { choice = 2; } });
                 });
                 if choice != 0 { self.update_offer = None; }
                 if choice == 1 { self.download_update(ctx, release); }
             }
             if let Some(notice) = self.update_notice.clone() {
                 egui::Modal::new(egui::Id::new("update-notice")).show(ctx, |ui| {
-                    ui.set_min_width(400.0); ui.heading("Atualizações"); ui.label(notice);
-                    if ui.button("OK").clicked() { self.update_notice = None; }
+                    ui.set_min_width(400.0); ui.heading(crate::i18n::tr("Atualizações")); ui.label(i18n::message(&notice));
+                    if ui.button(crate::i18n::tr("OK")).clicked() { self.update_notice = None; }
                 });
             }
             #[cfg(windows)]
             if let Some(path) = self.update_installer.clone() {
                 let dirty = self.tabs.iter().any(FileTab::is_dirty) || self.header_editor.as_ref().is_some_and(header_editor::Editor::changed);
                 egui::Modal::new(egui::Id::new("update-installer")).show(ctx, |ui| {
-                    ui.set_min_width(400.0); ui.heading("Atualização baixada");
-                    if dirty { ui.label("Há alterações abertas. Multiplexe ou exporte antes de instalar a atualização."); }
-                    else { ui.label("O MKVToolbox será fechado para abrir o instalador."); }
+                    ui.set_min_width(400.0); ui.heading(crate::i18n::tr("Atualização baixada"));
+                    if dirty { ui.label(crate::i18n::tr("Há alterações abertas. Multiplexe ou exporte antes de instalar a atualização.")); }
+                    else { ui.label(crate::i18n::tr("O MKVToolbox será fechado para abrir o instalador.")); }
                     ui.horizontal(|ui| {
-                        if ui.add_enabled(!dirty, egui::Button::new("Abrir instalador")).clicked() {
+                        if ui.add_enabled(!dirty, egui::Button::new(crate::i18n::tr("Abrir instalador"))).clicked() {
                             match update::run_installer(&path) {
                                 Ok(()) => { self.update_installer = None; ctx.send_viewport_cmd(egui::ViewportCommand::Close); },
                                 Err(error) => { self.update_installer = None; self.update_notice = Some(error); }
                             }
                         }
-                        if ui.button("Depois").clicked() { self.update_installer = None; }
+                        if ui.button(crate::i18n::tr("Depois")).clicked() { self.update_installer = None; }
                     });
                 });
             }
             if self.update_downloading {
                 egui::Modal::new(egui::Id::new("update-progress")).show(ctx, |ui| {
-                    ui.set_min_width(400.0); ui.heading("Baixando atualização");
-                    ui.label("Aguarde o download e a verificação do arquivo."); indeterminate_progress(ui);
+                    ui.set_min_width(400.0); ui.heading(crate::i18n::tr("Baixando atualização"));
+                    ui.label(crate::i18n::tr("Aguarde o download e a verificação do arquivo.")); indeterminate_progress(ui);
                 });
                 ctx.request_repaint_after(Duration::from_millis(100));
             }
@@ -1948,39 +1674,16 @@ impl eframe::App for App {
             let title = if self.header_pending_destination.is_some() { "Criando cópia do MKV" } else if self.mux_pending.is_some() { "Multiplexando" } else if self.save_rx.is_some() { "Salvando projeto" } else { "Processando arquivos" };
             egui::Modal::new(egui::Id::new("operation-progress")).show(ctx, |ui| {
                 ui.set_min_width(400.0);
-                ui.heading(title);
-                ui.label("Aguarde a conclusão. O tempo restante não está disponível.");
+                ui.heading(i18n::tr(title));
+                ui.label(crate::i18n::tr("Aguarde a conclusão. O tempo restante não está disponível."));
                 indeterminate_progress(ui);
             });
             ctx.request_repaint_after(Duration::from_millis(50));
         }
     }
 }
-fn load_interface_font(path: Option<&std::path::Path>, index: u32) -> Result<Option<Vec<u8>>, String> {
-    let Some(path) = path else { return Ok(None); };
-    let meta = std::fs::metadata(path).map_err(|e| format!("Não foi possível abrir a fonte: {e}"))?;
-    if meta.len() > 100 * 1024 * 1024 { return Err("A fonte excede 100 MB.".into()); }
-    let data = std::fs::read(path).map_err(|e| format!("Não foi possível ler a fonte: {e}"))?;
-    ab_glyph::FontVec::try_from_vec_and_index(data.clone(), index).map_err(|_| "A fonte selecionada não é suportada.".to_owned())?;
-    Ok(Some(data))
-}
-fn interface_fonts(interface: Option<&[u8]>, index: u32, preview: Option<&[u8]>) -> egui::FontDefinitions {
-    let mut fonts = egui::FontDefinitions::default();
-    if let Some(data) = interface {
-        let mut font = egui::FontData::from_owned(data.to_vec()); font.index = index;
-        fonts.font_data.insert("fonte-interface".into(), font.into());
-        for family in [egui::FontFamily::Proportional, egui::FontFamily::Monospace] {
-            fonts.families.entry(family).or_default().insert(0, "fonte-interface".into());
-        }
-    }
-    if let Some(data) = preview {
-        fonts.font_data.insert("fonte-anexada".into(), egui::FontData::from_owned(data.to_vec()).into());
-        fonts.families.insert(egui::FontFamily::Name("fonte-anexada".into()), vec!["fonte-anexada".into()]);
-    }
-    fonts
-}
 fn app_icon() -> egui::IconData {
-    let image = image::load_from_memory(include_bytes!("../assets/app-icon.png"))
+    let image = image::load_from_memory(include_bytes!("../assets/icons/app-icon.png"))
         .expect("ícone do aplicativo inválido").into_rgba8();
     egui::IconData { width: image.width(), height: image.height(), rgba: image.into_raw() }
 }
@@ -1990,6 +1693,7 @@ fn main() -> eframe::Result { eframe::run_native("MKVToolbox", eframe::NativeOpt
     app.check_updates(&cc.egui_ctx, false);
     app.themes = theme::load();
     app.preferences = settings::config_path().and_then(|path| settings::read_from(&path).ok()).unwrap_or_default();
+    i18n::set(app.preferences.language.resolve());
     match load_interface_font(app.preferences.interface_font.as_deref(), app.preferences.interface_font_index) {
         Ok(data) => { app.interface_font_data = data; cc.egui_ctx.set_fonts(interface_fonts(app.interface_font_data.as_deref(), app.preferences.interface_font_index, None)); },
         Err(error) => app.message = format!("Não foi possível carregar a fonte da interface: {error}"),
@@ -2031,7 +1735,7 @@ mod tests {
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
             app.preview_font = app.pending_font.take();
             egui::CentralPanel::default().show(ctx, |ui| {
-                ui.label(egui::RichText::new("Prévia da fonte").font(egui::FontId::new(24.0, egui::FontFamily::Name("fonte-anexada".into()))));
+                ui.label(egui::RichText::new(crate::i18n::tr("Prévia da fonte")).font(egui::FontId::new(24.0, egui::FontFamily::Name("fonte-anexada".into()))));
             });
         });
         assert!(app.preview_font.is_some());
@@ -2176,7 +1880,7 @@ mod chapter_editor_tests {
         let ctx = egui::Context::default();
         let mut changed = false;
         let _ = ctx.run(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| { changed = chapters::edit(ui, &mut root, None, None, "und"); });
+            egui::CentralPanel::default().show(ctx, |ui| { changed = ui::chapters::edit(ui, &mut root, None, None, "und"); });
         });
         assert!(!changed);
         assert!(xml.contains("<ChapterUID>356</ChapterUID>"));
@@ -2400,6 +2104,39 @@ mod ui_workflow_tests {
         let mut input = egui::RawInput::default();
         input.screen_rect = Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(size[0], size[1])));
         ctx.run(input, |ctx| eframe::App::update(app, ctx, frame))
+    }
+    #[test]
+    #[ignore = "muda o idioma global; execute isoladamente"]
+    fn interface_uses_the_selected_language_at_different_window_sizes() {
+        fn collect(shape: &egui::Shape, texts: &mut Vec<String>) {
+            match shape {
+                egui::Shape::Text(text) => texts.push(text.galley.job.text.clone()),
+                egui::Shape::Vec(shapes) => for child in shapes { collect(child, texts); },
+                _ => (),
+            }
+        }
+        for (language, expected) in [
+            (i18n::Language::Portuguese, ["Arquivo", "Faixas", "Prévia"]),
+            (i18n::Language::English, ["File", "Tracks", "Preview"]),
+            (i18n::Language::Spanish, ["Archivo", "Pistas", "Vista previa"]),
+        ] {
+            i18n::set(language);
+            for size in [[800.0, 600.0], [1440.0, 900.0]] {
+                let ctx = egui::Context::default(); let mut app = App::default();
+                let mut frame = eframe::Frame::_new_kittest();
+                let output = ui_frame(&ctx, &mut app, &mut frame, size);
+                let mut texts = Vec::new();
+                for clipped in &output.shapes { collect(&clipped.shape, &mut texts); }
+                for expected in expected { assert!(texts.iter().any(|text| text == expected), "Missing {expected:?} in {language:?}: {texts:?}"); }
+                app.show_preferences = true;
+                let output = ui_frame(&ctx, &mut app, &mut frame, size);
+                let mut texts = Vec::new();
+                for clipped in &output.shapes { collect(&clipped.shape, &mut texts); }
+                let language_label = match language { i18n::Language::Portuguese => "Idioma", i18n::Language::English => "Language", i18n::Language::Spanish => "Idioma" };
+                assert!(texts.iter().any(|text| text == language_label), "Missing language preference in {language:?}: {texts:?}");
+            }
+        }
+        i18n::set(i18n::Language::Portuguese);
     }
     #[test]
     fn chapter_undo_redo_restores_versions_and_new_edits_clear_redo() {
@@ -2630,13 +2367,14 @@ mod preferences_tests {
     fn settings_roundtrip_theme_and_font() {
         let temp = tempfile::tempdir().unwrap();
         let path = temp.path().join("prefs.json");
-        let prefs = settings::Preferences { theme: Some("White".into()), interface_font: Some(temp.path().join("fonte.otf")), interface_font_index: 2 };
+        let prefs = settings::Preferences { theme: Some("White".into()), interface_font: Some(temp.path().join("fonte.otf")), interface_font_index: 2, language: i18n::LanguagePreference::Spanish };
         settings::write_to(&path, &prefs).unwrap();
         let loaded = settings::read_from(&path).unwrap();
         assert_eq!(loaded.theme.as_deref(), Some("White"));
         assert_eq!(loaded.interface_font, prefs.interface_font);
         assert_eq!(loaded.interface_font_index, 2);
-        let changed = settings::Preferences { theme: Some("Dark".into()), interface_font: None, interface_font_index: 0 };
+        assert_eq!(loaded.language, i18n::LanguagePreference::Spanish);
+        let changed = settings::Preferences { theme: Some("Dark".into()), interface_font: None, interface_font_index: 0, language: i18n::LanguagePreference::System };
         settings::write_to(&path, &changed).unwrap();
         assert_eq!(settings::read_from(&path).unwrap().theme.as_deref(), Some("Dark"));
     }

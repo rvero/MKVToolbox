@@ -6,7 +6,7 @@ param(
     [string]$Compiler = 'ISCC.exe'
 )
 $ErrorActionPreference = 'Stop'
-$project = Split-Path -Parent $PSScriptRoot
+$project = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $versionLine = Get-Content (Join-Path $project 'Cargo.toml') | Where-Object { $_ -match '^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"' } | Select-Object -First 1
 if ($versionLine -notmatch '^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"') { throw 'Versao invalida no Cargo.toml.' }
 $version = $Matches[1]
@@ -30,8 +30,8 @@ try {
     Get-ChildItem -LiteralPath $MkvToolNixDir -File -Filter '*.dll' | Copy-Item -Destination (Join-Path $stage 'ferramentas')
     Copy-Item -LiteralPath (Join-Path $MpvDir 'libmpv-2.dll'), (Join-Path $MpvDir 'LICENSE.LGPL') -Destination (Join-Path $stage 'ferramentas')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'LICENSE.LGPL-3.0'), (Join-Path $PSScriptRoot 'LICENSE.GPL-3.0') -Destination (Join-Path $stage 'ferramentas')
-    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'THIRD-PARTY.md'), (Join-Path $project 'assets\LICENCA-CLDR.txt') -Destination $stage
-    Copy-Item -LiteralPath (Join-Path $project 'assets\lucide\LICENSE') -Destination (Join-Path $stage 'LICENSE-LUCIDE')
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'THIRD-PARTY.md'), (Join-Path $project 'assets\locales\LICENCA-CLDR.txt') -Destination $stage
+    Copy-Item -LiteralPath (Join-Path $project 'assets\icons\lucide\LICENSE') -Destination (Join-Path $stage 'LICENSE-LUCIDE')
     & $Compiler "/DStageDir=$stage" "/DOutputDir=$output" "/DAppVersion=$version" (Join-Path $PSScriptRoot 'MKVToolbox.iss')
     if ($LASTEXITCODE -ne 0) { throw "Compilacao do instalador falhou: $LASTEXITCODE" }
 } finally {

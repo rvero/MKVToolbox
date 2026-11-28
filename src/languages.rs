@@ -3,7 +3,7 @@ pub struct Language { pub name: &'static str, pub iso3: &'static str, pub legacy
 
 pub fn all() -> &'static [Language] {
     static LANGUAGES: std::sync::OnceLock<Vec<Language>> = std::sync::OnceLock::new();
-    LANGUAGES.get_or_init(|| include_str!("../assets/idiomas.txt").lines().skip(2).filter_map(|line| {
+    LANGUAGES.get_or_init(|| include_str!("../assets/locales/idiomas.txt").lines().skip(2).filter_map(|line| {
         let mut parts = line.split('|').map(str::trim);
         let name = parts.next()?; let iso3 = parts.next()?; let legacy = parts.next()?; let iso1 = parts.next()?;
         if name.is_empty() || iso3.len() != 3 || !iso3.bytes().all(|b| b.is_ascii_lowercase()) { return None; }
@@ -13,12 +13,19 @@ pub fn all() -> &'static [Language] {
 impl Language {
     pub fn ietf(&self) -> &str { if self.iso1.is_empty() { self.iso3 } else { self.iso1 } }
     pub fn legacy_code(&self) -> &str { if self.legacy.len() == 3 { self.legacy } else { "und" } }
-    pub fn display_name(&self) -> &str {
+    pub fn display_name(&self) -> &str { self.display_name_for(crate::i18n::current()) }
+    fn display_name_for(&self, language: crate::i18n::Language) -> &str {
         static PT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
-        let data = PT.get_or_init(|| serde_json::from_str(include_str!("../assets/idiomas-pt-cldr.json")).expect("dados CLDR válidos"));
-        let names = &data["main"]["pt"]["localeDisplayNames"]["languages"];
-        if self.name.starts_with("Reserved for local use") { return "reservado para uso local"; }
-        if self.iso3 == "mis" { return "idiomas não codificados"; }
+        static EN: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+        static ES: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+        let (data, locale) = match language {
+            crate::i18n::Language::Portuguese => (PT.get_or_init(|| serde_json::from_str(include_str!("../assets/locales/idiomas-pt-cldr.json")).expect("CLDR válido")), "pt"),
+            crate::i18n::Language::English => (EN.get_or_init(|| serde_json::from_str(include_str!("../assets/locales/idiomas-en-cldr.json")).expect("CLDR válido")), "en"),
+            crate::i18n::Language::Spanish => (ES.get_or_init(|| serde_json::from_str(include_str!("../assets/locales/idiomas-es-cldr.json")).expect("CLDR válido")), "es"),
+        };
+        let names = &data["main"][locale]["localeDisplayNames"]["languages"];
+        if self.name.starts_with("Reserved for local use") { return match language { crate::i18n::Language::Portuguese => "reservado para uso local", crate::i18n::Language::Spanish => "reservado para uso local", _ => "reserved for local use" }; }
+        if self.iso3 == "mis" { return match language { crate::i18n::Language::Portuguese => "idiomas não codificados", crate::i18n::Language::Spanish => "idiomas sin codificar", _ => "uncoded languages" }; }
         names[self.ietf()].as_str().or_else(|| names[self.iso3].as_str()).or_else(|| names[self.legacy_code()].as_str().filter(|_| !self.legacy.is_empty())).unwrap_or(self.name)
     }
     pub fn label(&self) -> String {
@@ -29,11 +36,28 @@ impl Language {
         query.is_empty() || normalize(self.display_name()).contains(&query) || normalize(self.name).contains(&query) || self.iso3.contains(&query) || self.legacy.contains(&query) || self.iso1.contains(&query)
     }
 }
+
+pub fn regional_label(code: &str) -> String { regional_label_for(code, crate::i18n::current()) }
+fn regional_label_for(code: &str, language: crate::i18n::Language) -> String {
+    static PT: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    static EN: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    static ES: std::sync::OnceLock<serde_json::Value> = std::sync::OnceLock::new();
+    let (data, locale) = match language {
+        crate::i18n::Language::Portuguese => (PT.get_or_init(|| serde_json::from_str(include_str!("../assets/locales/territorios-pt-cldr.json")).expect("CLDR válido")), "pt"),
+        crate::i18n::Language::English => (EN.get_or_init(|| serde_json::from_str(include_str!("../assets/locales/territorios-en-cldr.json")).expect("CLDR válido")), "en"),
+        crate::i18n::Language::Spanish => (ES.get_or_init(|| serde_json::from_str(include_str!("../assets/locales/territorios-es-cldr.json")).expect("CLDR válido")), "es"),
+    };
+    let (lang, region) = code.split_once('-').unwrap_or((code, ""));
+    let name = all().iter().find(|item| item.ietf() == lang).map(|item| item.display_name_for(language)).unwrap_or(lang);
+    let region_name = data["main"][locale]["localeDisplayNames"]["territories"][region].as_str().unwrap_or(region);
+    let legacy = if lang == "pt" { "por" } else { "spa" };
+    format!("{name} ({region_name}) ({code}; {legacy})")
+}
 fn normalize(value: &str) -> String {
     value.to_lowercase().chars().map(|c| match c {
         'á' | 'à' | 'â' | 'ã' | 'ä' => 'a', 'é' | 'è' | 'ê' | 'ë' => 'e',
         'í' | 'ì' | 'î' | 'ï' => 'i', 'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
-        'ú' | 'ù' | 'û' | 'ü' => 'u', 'ç' => 'c', _ => c,
+        'ú' | 'ù' | 'û' | 'ü' => 'u', 'ç' => 'c', 'ñ' => 'n', _ => c,
     }).collect()
 }
 pub const REGIONAL: &[(&str, &str, &str)] = &[
@@ -77,6 +101,7 @@ mod tests {
         assert!(regional_matches(label, code, aliases, "america latina"));
         let (label, code, aliases) = REGIONAL[0];
         assert!(regional_matches(label, code, aliases, "portugues brasil"));
+        assert!(regional_matches("español (México)", "es-MX", "", "espanol mexico"));
     }
     #[test]
     fn list_has_common_and_rare_languages_with_valid_fallback() {
@@ -88,5 +113,15 @@ mod tests {
         assert_eq!(portuguese.display_name(), "português");
         assert!(portuguese.matches("portugues") && portuguese.matches("PORTUGUESE") && portuguese.matches("por"));
         assert_eq!(rare.display_name(), rare.name);
+    }
+    #[test]
+    fn language_names_and_regions_follow_interface_language() {
+        use crate::i18n::Language as Ui;
+        let spanish = all().iter().find(|l| l.iso3 == "spa").unwrap();
+        assert_eq!(spanish.display_name_for(Ui::English), "Spanish");
+        assert_eq!(spanish.display_name_for(Ui::Spanish), "español");
+        assert!(regional_label_for("es-MX", Ui::English).contains("Mexico"));
+        assert!(regional_label_for("es-MX", Ui::Spanish).contains("México"));
+        assert!(regional_label_for("es-419", Ui::Spanish).contains("Latinoamérica"));
     }
 }

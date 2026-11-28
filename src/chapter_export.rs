@@ -18,7 +18,7 @@ pub fn export(source: &Path, destination: &Path, xml: &str) -> Result<String, St
         .arg(&copy).arg("--chapters").arg(&chapters).output().map_err(|e| format!("Não foi possível iniciar mkvpropedit: {e}"))?;
     if !matches!(result.status.code(), Some(0 | 1)) { return Err(format!("Falha ao aplicar capítulos: {}", String::from_utf8_lossy(&result.stdout))); }
     std::fs::hard_link(&copy, destination).map_err(|e| format!("Não foi possível salvar o resultado sem substituir outro arquivo: {e}"))?;
-    Ok(format!("MKV com capítulos criado: {}", destination.display()))
+    Ok(crate::i18n::format("MKV com capítulos criado: {}", &[&destination.display().to_string()]))
 }
 
 #[cfg(test)]
