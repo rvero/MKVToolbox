@@ -19,7 +19,8 @@
 
 ---
 
-> **Project status:** MKVToolbox is still under development. Some advanced features are marked below.
+> [!IMPORTANT]
+> **MKVToolbox is in early development** and may have bugs and unexpected behavior. Some advanced features are still incomplete and are marked throughout this document. Back up your files before editing them.
 
 ## What is MKVToolbox?
 
