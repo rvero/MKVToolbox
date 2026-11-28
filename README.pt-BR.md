@@ -19,7 +19,8 @@
 
 ---
 
-> **Status do projeto:** o MKVToolbox ainda está em desenvolvimento. Alguns recursos avançados estão indicados abaixo.
+> [!IMPORTANT]
+> **O MKVToolbox está em fase inicial de desenvolvimento** e pode apresentar bugs e comportamentos inesperados. Algumas funcionalidades avançadas ainda estão incompletas e estão indicadas ao longo deste documento. Faça backup dos seus arquivos antes de editá-los e.
 
 ## O que é o MKVToolbox?
 
@@ -80,6 +81,9 @@ Acesse a [página de versões do MKVToolbox](https://github.com/rvero/MKVToolbox
 | Linux   | `MKVToolbox-x86_64.AppImage`            | Dê permissão de execução e abra o arquivo (veja abaixo).         |
 
 ### Linux
+
+> [!WARNING]
+> **A versão para Linux está em fase de testes** e deve ter mais problemas do que a versão para Windows.
 
 No terminal, entre na pasta onde o arquivo foi salvo e execute:
 
