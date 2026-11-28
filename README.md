@@ -207,6 +207,10 @@ MKVToolbox is an independent project and is **not affiliated with or endorsed by
  
 Thanks to Moritz Bunkus and the MKVToolNix contributors, and to the authors of the other tools listed in the [Tech stack](#tech-stack).
 
+## Star history
+
+https://www.star-history.com/?repos=rvero%2Fmkvtoolbox&type=date&legend=top-left
+
 ## License
 
 MKVToolbox is released under the [MIT License](LICENSE).
