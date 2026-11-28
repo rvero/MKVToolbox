@@ -81,6 +81,9 @@ Go to the [MKVToolbox releases page](https://github.com/rvero/MKVToolbox/release
 
 ### Linux
 
+> [!WARNING]
+> **The Linux version is in testing** and is likely to have more issues than the Windows version. If you run into any, please [open an issue](https://github.com/rvero/MKVToolbox/issues) describing what happened and which distribution you use.
+
 In the terminal, go to the folder where the file was saved and run:
 
 ```bash
