@@ -12,6 +12,7 @@ mod theme;
 mod settings;
 mod installed_fonts;
 mod platform;
+mod update;
 use std::{io::{BufRead, BufReader, Write}, path::PathBuf, process::Command, sync::mpsc, time::Duration};
 #[cfg(windows)] use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use crate::platform::CommandExt;
@@ -363,9 +364,51 @@ impl FileTab {
 #[derive(Clone, Copy)]
 enum CloseIntent { Tab(usize), Quit }
 struct SaveOutcome { index: usize, snapshot: Vec<u8>, result: Result<PathBuf, String> }
+enum UpdateEvent { Checked(Result<Option<update::Release>, String>), Downloaded(Result<update::Downloaded, String>) }
 #[derive(Default)]
-struct App { #[cfg(unix)] ipc_directory: Option<tempfile::TempDir>, previous_sync_target: Option<Option<usize>>, edition_mapping_cache: Option<(String, String, Option<usize>, Option<usize>)>, playback_edition: Option<usize>, edition_list_cache: Option<(String, Vec<(usize, String)>)>, defer_close_prompt: bool, last_chapter_edit: Option<(usize, egui::Id, std::time::Instant)>, chapter_preview_cache: Option<(String, Option<usize>, Result<std::sync::Arc<[chapters::PreviewChapter]>, String>)>, header_confirm_exit: bool, header_pending_destination: Option<PathBuf>, header_editor: Option<header_editor::Editor>, show_header_editor: bool, header_language_target: Option<(PathBuf, usize)>, installed_fonts: Vec<installed_fonts::InstalledFont>, interface_font_data: Option<Vec<u8>>, preview_font_data: Option<Vec<u8>>, preferences: settings::Preferences, preferences_draft: settings::Preferences, preferences_theme_draft: usize, preferences_error: String, show_mux_options: bool, mux_split_mode: usize, mux_split_value: String, track_language_target: Option<(usize, Option<PathBuf>, u64)>, mux_pending: Option<(usize, Vec<u8>)>, language_matches: Vec<(String, String)>, language_query_cache: Option<String>, save_rx: Option<mpsc::Receiver<SaveOutcome>>, close_after_save: Option<(CloseIntent, usize)>, quit_after_operation: bool, themes: Vec<theme::Theme>, selected_theme: usize, applied_theme: Option<usize>, pause_pending: Option<(bool, std::time::Instant)>, paused_freeze: Option<f64>, pending_close: Option<CloseIntent>, allow_quit: bool, show_language_picker: bool, chapter_language_search: String, chapter_language: String, chapter_shift_seconds: String, preferences_page: usize, context_menu_open: bool, right_selected_chapter: Option<PathBuf>, right_selected_font: Option<(PathBuf, u64)>, right_selected_track: Option<(PathBuf, u64)>, extraction_rx: Option<mpsc::Receiver<Result<String, String>>>, tabs: Vec<FileTab>, active: usize, message: String, player: Option<mpv_render::Player>, playing_file: Option<PathBuf>, player_pipe: Option<String>, load_preview: bool, status: PlayerStatus, status_rx: Option<mpsc::Receiver<PlayerStatus>>, status_stamp: Option<std::time::Instant>, dragging: bool, seek_position: f64, pending_seek: Option<(f64, std::time::Instant)>, show_help: bool, show_preferences: bool, show_information: bool, show_file_menu: bool, disabled_parent: usize, preview_font: Option<(PathBuf, String)>, pending_font: Option<(PathBuf, String)>, selected_font: Option<(PathBuf, String)>, last_hover_font: Option<(PathBuf, u64)> }
+struct App { update_rx: Option<mpsc::Receiver<UpdateEvent>>, update_offer: Option<update::Release>, update_manual: bool, update_downloading: bool, update_notice: Option<String>, #[cfg(windows)] update_installer: Option<PathBuf>, #[cfg(unix)] ipc_directory: Option<tempfile::TempDir>, previous_sync_target: Option<Option<usize>>, edition_mapping_cache: Option<(String, String, Option<usize>, Option<usize>)>, playback_edition: Option<usize>, edition_list_cache: Option<(String, Vec<(usize, String)>)>, defer_close_prompt: bool, last_chapter_edit: Option<(usize, egui::Id, std::time::Instant)>, chapter_preview_cache: Option<(String, Option<usize>, Result<std::sync::Arc<[chapters::PreviewChapter]>, String>)>, header_confirm_exit: bool, header_pending_destination: Option<PathBuf>, header_editor: Option<header_editor::Editor>, show_header_editor: bool, header_language_target: Option<(PathBuf, usize)>, installed_fonts: Vec<installed_fonts::InstalledFont>, interface_font_data: Option<Vec<u8>>, preview_font_data: Option<Vec<u8>>, preferences: settings::Preferences, preferences_draft: settings::Preferences, preferences_theme_draft: usize, preferences_error: String, show_mux_options: bool, mux_split_mode: usize, mux_split_value: String, track_language_target: Option<(usize, Option<PathBuf>, u64)>, mux_pending: Option<(usize, Vec<u8>)>, language_matches: Vec<(String, String)>, language_query_cache: Option<String>, save_rx: Option<mpsc::Receiver<SaveOutcome>>, close_after_save: Option<(CloseIntent, usize)>, quit_after_operation: bool, themes: Vec<theme::Theme>, selected_theme: usize, applied_theme: Option<usize>, pause_pending: Option<(bool, std::time::Instant)>, paused_freeze: Option<f64>, pending_close: Option<CloseIntent>, allow_quit: bool, show_language_picker: bool, chapter_language_search: String, chapter_language: String, chapter_shift_seconds: String, preferences_page: usize, context_menu_open: bool, right_selected_chapter: Option<PathBuf>, right_selected_font: Option<(PathBuf, u64)>, right_selected_track: Option<(PathBuf, u64)>, extraction_rx: Option<mpsc::Receiver<Result<String, String>>>, tabs: Vec<FileTab>, active: usize, message: String, player: Option<mpv_render::Player>, playing_file: Option<PathBuf>, player_pipe: Option<String>, load_preview: bool, status: PlayerStatus, status_rx: Option<mpsc::Receiver<PlayerStatus>>, status_stamp: Option<std::time::Instant>, dragging: bool, seek_position: f64, pending_seek: Option<(f64, std::time::Instant)>, show_help: bool, show_preferences: bool, show_information: bool, show_file_menu: bool, disabled_parent: usize, preview_font: Option<(PathBuf, String)>, pending_font: Option<(PathBuf, String)>, selected_font: Option<(PathBuf, String)>, last_hover_font: Option<(PathBuf, u64)> }
 impl App {
+    fn check_updates(&mut self, ctx: &egui::Context, manual: bool) {
+        if !update::supported() {
+            if manual { self.update_notice = Some("A atualização automática está disponível no AppImage e na versão instalada do Windows.".into()); }
+            return;
+        }
+        if self.update_rx.is_some() { return; }
+        self.update_manual = manual;
+        let (tx, rx) = mpsc::channel();
+        self.update_rx = Some(rx);
+        let ctx = ctx.clone();
+        std::thread::spawn(move || { let _ = tx.send(UpdateEvent::Checked(update::check())); ctx.request_repaint(); });
+    }
+    fn download_update(&mut self, ctx: &egui::Context, release: update::Release) {
+        let (tx, rx) = mpsc::channel();
+        self.update_rx = Some(rx);
+        self.update_downloading = true;
+        let ctx = ctx.clone();
+        std::thread::spawn(move || { let _ = tx.send(UpdateEvent::Downloaded(update::download(release))); ctx.request_repaint(); });
+    }
+    fn poll_updates(&mut self) {
+        let event = self.update_rx.as_ref().and_then(|rx| match rx.try_recv() {
+            Ok(event) => Some(event),
+            Err(mpsc::TryRecvError::Disconnected) => Some(UpdateEvent::Checked(Err("A verificação de atualização foi interrompida.".into()))),
+            Err(mpsc::TryRecvError::Empty) => None,
+        });
+        if let Some(event) = event {
+            self.update_rx = None;
+            self.update_downloading = false;
+            match event {
+                UpdateEvent::Checked(Ok(Some(release))) => self.update_offer = Some(release),
+                UpdateEvent::Checked(Ok(None)) if self.update_manual => self.update_notice = Some("O MKVToolbox já está atualizado.".into()),
+                UpdateEvent::Checked(Err(error)) if self.update_manual => self.update_notice = Some(error),
+                UpdateEvent::Checked(_) => (),
+                #[cfg(target_os = "linux")]
+                UpdateEvent::Downloaded(Ok(update::Downloaded::AppImage)) => self.update_notice = Some("Atualização instalada. Feche e abra o MKVToolbox para usar a nova versão.".into()),
+                #[cfg(windows)]
+                UpdateEvent::Downloaded(Ok(update::Downloaded::Installer(path))) => self.update_installer = Some(path),
+                UpdateEvent::Downloaded(Err(error)) => self.update_notice = Some(format!("Não foi possível atualizar: {error}")),
+            }
+        }
+    }
     fn open_header_editor(&mut self) {
         if self.header_editor.as_ref().is_some_and(header_editor::Editor::changed) { self.show_header_editor = true; return; }
         let active = self.tabs.get(self.active).map(|tab| tab.path.clone()).filter(|path| !path.as_os_str().is_empty());
@@ -699,6 +742,7 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        self.poll_updates();
         if ctx.input(|input| input.viewport().close_requested()) && !self.allow_quit {
             if self.save_rx.is_some() || self.extraction_rx.is_some() {
                 ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
@@ -876,7 +920,9 @@ impl eframe::App for App {
                             if menu_action(ui, "Multiplexar", "Ctrl+M", !self.tabs.is_empty()).clicked() { self.show_file_menu = false; self.multiplex(); }
                             ui.separator();
                             if menu_action(ui, "Sair", "Ctrl+Q", true).clicked() { self.show_file_menu = false; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
-                        } else { ui.label("Atalho: Ctrl+O para abrir."); }
+                        } else {
+                            if menu_action(ui, "Verificar atualizações", "", true).clicked() { self.show_help = false; self.check_updates(ctx, true); }
+                        }
                     });
                 });
             if let Some(pointer) = ctx.pointer_hover_pos() {
@@ -1853,6 +1899,50 @@ impl eframe::App for App {
                 if matches!(intent, CloseIntent::Quit) { self.allow_quit = true; ctx.send_viewport_cmd(egui::ViewportCommand::Close); }
             }
         } }
+        if self.pending_close.is_none() && !self.header_confirm_exit && self.save_rx.is_none() && self.extraction_rx.is_none() {
+            if let Some(release) = self.update_offer.clone() {
+                let mut choice = 0;
+                egui::Modal::new(egui::Id::new("update-offer")).show(ctx, |ui| {
+                    ui.set_min_width(400.0);
+                    ui.heading("Atualização disponível");
+                    ui.label(format!("A versão {} está disponível. Baixar e instalar agora?", release.version));
+                    ui.horizontal(|ui| { if ui.button("Atualizar").clicked() { choice = 1; } if ui.button("Depois").clicked() { choice = 2; } });
+                });
+                if choice != 0 { self.update_offer = None; }
+                if choice == 1 { self.download_update(ctx, release); }
+            }
+            if let Some(notice) = self.update_notice.clone() {
+                egui::Modal::new(egui::Id::new("update-notice")).show(ctx, |ui| {
+                    ui.set_min_width(400.0); ui.heading("Atualizações"); ui.label(notice);
+                    if ui.button("OK").clicked() { self.update_notice = None; }
+                });
+            }
+            #[cfg(windows)]
+            if let Some(path) = self.update_installer.clone() {
+                let dirty = self.tabs.iter().any(FileTab::is_dirty) || self.header_editor.as_ref().is_some_and(header_editor::Editor::changed);
+                egui::Modal::new(egui::Id::new("update-installer")).show(ctx, |ui| {
+                    ui.set_min_width(400.0); ui.heading("Atualização baixada");
+                    if dirty { ui.label("Há alterações abertas. Multiplexe ou exporte antes de instalar a atualização."); }
+                    else { ui.label("O MKVToolbox será fechado para abrir o instalador."); }
+                    ui.horizontal(|ui| {
+                        if ui.add_enabled(!dirty, egui::Button::new("Abrir instalador")).clicked() {
+                            match update::run_installer(&path) {
+                                Ok(()) => { self.update_installer = None; ctx.send_viewport_cmd(egui::ViewportCommand::Close); },
+                                Err(error) => { self.update_installer = None; self.update_notice = Some(error); }
+                            }
+                        }
+                        if ui.button("Depois").clicked() { self.update_installer = None; }
+                    });
+                });
+            }
+            if self.update_downloading {
+                egui::Modal::new(egui::Id::new("update-progress")).show(ctx, |ui| {
+                    ui.set_min_width(400.0); ui.heading("Baixando atualização");
+                    ui.label("Aguarde o download e a verificação do arquivo."); indeterminate_progress(ui);
+                });
+                ctx.request_repaint_after(Duration::from_millis(100));
+            }
+        }
         if self.defer_close_prompt { self.defer_close_prompt = false; ctx.request_repaint(); }
         if self.save_rx.is_some() || self.extraction_rx.is_some() {
             let title = if self.header_pending_destination.is_some() { "Criando cópia do MKV" } else if self.mux_pending.is_some() { "Multiplexando" } else if self.save_rx.is_some() { "Salvando projeto" } else { "Processando arquivos" };
@@ -1897,6 +1987,7 @@ fn app_icon() -> egui::IconData {
 fn main() -> eframe::Result { eframe::run_native("MKVToolbox", eframe::NativeOptions { viewport: egui::ViewportBuilder::default().with_icon(app_icon()).with_min_inner_size([720.0, 500.0]), ..Default::default() }, Box::new(|cc| {
     egui_extras::install_image_loaders(&cc.egui_ctx);
     let mut app = App::default();
+    app.check_updates(&cc.egui_ctx, false);
     app.themes = theme::load();
     app.preferences = settings::config_path().and_then(|path| settings::read_from(&path).ok()).unwrap_or_default();
     match load_interface_font(app.preferences.interface_font.as_deref(), app.preferences.interface_font_index) {

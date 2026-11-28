@@ -54,6 +54,17 @@ pub fn directory() -> PathBuf {
         let project_themes = root.join("Code").join("themes");
         if project_themes.is_dir() { return project_themes; }
     }
+    #[cfg(windows)]
+    if let Some(config) = dirs::config_dir() {
+        let directory = config.join("MKVToolbox").join("themes");
+        if std::fs::create_dir_all(&directory).is_ok() {
+            for (name, content) in [("Grafite.txt", include_str!("../themes/Grafite.txt")), ("Claro.txt", include_str!("../themes/Claro.txt"))] {
+                let path = directory.join(name);
+                if !path.exists() { let _ = std::fs::write(path, content); }
+            }
+            return directory;
+        }
+    }
     let beside_exe = exe_dir.join("themes");
     if beside_exe.is_dir() { return beside_exe; }
     let source_themes = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("themes");

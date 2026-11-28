@@ -1,0 +1,91 @@
+name: Compilar distribuições
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v[0-9]*']
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Instalar dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y mkvtoolnix libmpv2 fontconfig libgtk-3-dev libxkbcommon-dev libwayland-dev libx11-dev
+      - name: Testar atualizador
+        run: cargo test --locked update::tests
+      - name: Obter linuxdeploy
+        run: |
+          curl --fail --location --retry 3 -o "$RUNNER_TEMP/linuxdeploy.AppImage" https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          echo 'df908b19f1ed1cdafa79508d415aa12d6c56ce4d56d4149aa8c09286718706e5  '"$RUNNER_TEMP/linuxdeploy.AppImage" | sha256sum -c -
+          chmod +x "$RUNNER_TEMP/linuxdeploy.AppImage"
+      - name: Criar AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+          LINUXDEPLOY: ${{ runner.temp }}/linuxdeploy.AppImage
+        run: bash linux/build-appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-appimage
+          path: target/appimage/MKVToolbox-x86_64.AppImage
+          if-no-files-found: error
+
+  windows:
+    runs-on: windows-2025
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Testar atualizador
+        run: cargo test --locked update::tests
+      - name: Compilar aplicativo
+        run: cargo build --release --locked
+      - name: Obter dependências fixadas
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $deps = Join-Path $env:RUNNER_TEMP 'mkvtb-deps'
+          New-Item -ItemType Directory -Path "$deps/mkv", "$deps/mpv" -Force | Out-Null
+          Invoke-WebRequest 'https://mkvtoolnix.download/windows/releases/104.0/mkvtoolnix-64-bit-104.0.7z' -OutFile "$deps/mkv.7z"
+          if ((Get-FileHash "$deps/mkv.7z" -Algorithm SHA256).Hash -ne '4d14b615819d2e106893d68114e45f7bbe8092dcb4c7c3599a0c0a52313321a9') { throw 'SHA-256 do MKVToolNix inválido' }
+          Invoke-WebRequest 'https://github.com/mpv-player/mpv/releases/download/v0.42.0/libmpv-v0.42.0-x86_64-w64-mingw32-lgpl.zip' -OutFile "$deps/mpv.zip"
+          if ((Get-FileHash "$deps/mpv.zip" -Algorithm SHA256).Hash -ne '8e5f77430efc53ef175804ba6618527e3af0448a0dcabf04d3cc72659d1a6fce') { throw 'SHA-256 do libmpv inválido' }
+          tar -xf "$deps/mkv.7z" -C "$deps/mkv"
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao extrair MKVToolNix' }
+          tar -xf "$deps/mpv.zip" -C "$deps/mpv"
+          if ($LASTEXITCODE -ne 0) { throw 'Falha ao extrair libmpv' }
+      - name: Criar instalador
+        shell: pwsh
+        run: |
+          $deps = Join-Path $env:RUNNER_TEMP 'mkvtb-deps'
+          ./windows/build-installer.ps1 -Binary ./target/release/mkvtoolbox-prototipo.exe -MkvToolNixDir "$deps/mkv/mkvtoolnix" -MpvDir "$deps/mpv" -OutputDir ./target/instalador -Compiler "${env:ProgramFiles(x86)}/Inno Setup 6/ISCC.exe"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-installer
+          path: target/instalador/MKVToolbox-Windows-x86_64-Setup.exe
+          if-no-files-found: error
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir versão da etiqueta
+        run: |
+          version=$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["package"]["version"])')
+          test "$GITHUB_REF_NAME" = "v$version"
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - name: Publicar downloads
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" downloads/MKVToolbox-x86_64.AppImage downloads/MKVToolbox-Windows-x86_64-Setup.exe --verify-tag --title "MKVToolbox $GITHUB_REF_NAME" --generate-notes

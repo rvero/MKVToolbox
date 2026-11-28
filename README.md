@@ -2,6 +2,18 @@
 
 Aplicativo de desktop em Rust para trabalhar com arquivos Matroska. O projeto ainda está em desenvolvimento.
 
+## Downloads e atualizações
+
+As versões prontas ficam na página [Releases do MKVToolbox](https://github.com/rvero/MKVToolbox/releases), quando publicadas. Escolha `MKVToolbox-Windows-x86_64-Setup.exe` para Windows ou `MKVToolbox-x86_64.AppImage` para Linux x86_64. No Linux, permita a execução do AppImage com `chmod +x MKVToolbox-x86_64.AppImage` e abra-o.
+
+O aplicativo consulta a última versão estável ao iniciar e pede confirmação antes de baixar uma atualização. Também é possível usar **Ajuda → Verificar atualizações**. O arquivo baixado é conferido com o tamanho e SHA-256 informados pela Release; no Linux o AppImage é substituído e entra em uso ao reiniciar. No Windows, o instalador é aberto após o download e o aplicativo é fechado. Conclua as edições pendentes antes de abrir o instalador. É necessário poder gravar na pasta onde o AppImage está localizado.
+
+A verificação automática funciona no AppImage e no aplicativo instalado no Windows. Compilações de desenvolvimento não se atualizam dessa forma. Se não houver conexão, o aplicativo continua funcionando normalmente. O primeiro uso desse recurso exige instalar ou baixar uma versão que já o contenha.
+
+## Criar uma versão para download
+
+O fluxo **Compilar distribuições** no GitHub Actions pode ser executado manualmente para produzir arquivos de teste. Para publicar uma versão, ajuste `version` em `Cargo.toml`, atualize `Cargo.lock`, teste as duas plataformas e envie uma etiqueta correspondente, por exemplo `v0.1.0`. Quando as duas compilações terminarem, o fluxo publica os arquivos na página Releases. O processo interrompe a compilação se algum dos downloads fixados não corresponder ao SHA-256 esperado.
+
 ## Estrutura
 
 - `src/`, `assets/` e `Cargo.toml`: código, recursos e manifesto Rust.
@@ -24,9 +36,9 @@ Em **Arquivo → Editar cabeçalho**, abra um MKV ou use o arquivo da aba ativa.
 
 Os testes de integração atuais dependem de MKVToolNix instalado e das amostras locais em `Test/amostras/`. O episódio de teste não faz parte do código e não deve ser enviado ao GitHub.
 
-## AppImage para Linux (experimental)
+## AppImage para Linux
 
-A adaptação para Linux e o empacotamento ainda precisam de teste em uma instalação Linux real. No Arch Linux x86_64, copie a pasta `Code` para o computador Linux e instale as ferramentas de desenvolvimento e de mídia:
+O AppImage anterior foi testado pelo usuário no Arch Linux. A nova funcionalidade de atualização ainda precisa ser testada em Linux. Para compilar no Arch Linux x86_64, instale as ferramentas de desenvolvimento e de mídia:
 
 ```bash
 sudo pacman -S --needed base-devel rust mkvtoolnix-cli mpv fontconfig
@@ -40,7 +52,7 @@ LINUXDEPLOY=/caminho/para/linuxdeploy-x86_64.AppImage bash linux/build-appimage.
 
 O script tentará criar `target/appimage/MKVToolbox-x86_64.AppImage` contendo o executável, libmpv e as ferramentas necessárias. Para testar, conceda permissão de execução e abra o arquivo gerado. Dependendo do runtime, o linuxdeploy e o AppImage podem precisar de FUSE. Temas editáveis ficam em `~/.config/MKVToolbox/themes/` e as preferências em `~/.config/MKVToolbox/`.
 
-Até a validação nativa, não há garantia de funcionamento da prévia, seleção de arquivos, legendas ou empacotamento em diferentes ambientes gráficos. As janelas de preferências e informações ainda precisam de implementação modal nativa no Linux.
+A compatibilidade em outras distribuições e ambientes gráficos ainda precisa ser validada. As janelas de preferências e informações ainda precisam de implementação modal nativa no Linux.
 
 ## Antes de publicar
 
