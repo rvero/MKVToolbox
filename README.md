@@ -209,7 +209,11 @@ Thanks to Moritz Bunkus and the MKVToolNix contributors, and to the authors of t
 
 ## Star history
 
-[![Star History Chart](https://api.star-history.com/svg?repos=rvero/MKVToolbox&type=Date)](https://star.history.com/#rvero/MKVToolbox&Date)
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=rvero/MKVToolbox&type=Date&theme=dark" />
+  <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=rvero/MKVToolbox&type=Date" />
+  <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=rvero/MKVToolbox&type=Date" />
+</picture>
 
 ## License
 
