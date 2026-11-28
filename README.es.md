@@ -207,6 +207,14 @@ MKVToolbox es un proyecto independiente y **no está afiliado ni cuenta con el r
 
 Gracias a Moritz Bunkus y a los colaboradores de MKVToolNix, y a los autores de las demás herramientas indicadas en [Tecnologías utilizadas](#tecnologías-utilizadas).
 
+## Star history
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=rvero/MKVToolbox&type=Date&theme=dark" />
+  <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=rvero/MKVToolbox&type=Date" />
+  <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=rvero/MKVToolbox&type=Date" />
+</picture>
+
 ## Licencia
 
 MKVToolbox se distribuye bajo la [Licencia MIT](LICENSE).
